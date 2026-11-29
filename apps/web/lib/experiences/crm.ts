@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 
-import { FOLLOW_UP_STATUSES, followUpStatusLabel } from "@/lib/experiences/catalog";
+import { FOLLOW_UP_STATUSES, businessNameFromKey, followUpStatusLabel } from "@/lib/experiences/catalog";
 import { prisma } from "@/lib/db";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
@@ -17,6 +17,7 @@ export const followUpInputSchema = z.object({
 export type CrmContactRecord = {
   id: string;
   businessKey: string;
+  businessName: string;
   fullName: string;
   email: string | null;
   phone: string | null;
@@ -37,9 +38,15 @@ export async function listCrmContacts(businessKey?: string): Promise<CrmContactR
     },
     orderBy: [{ createdAt: "desc" }],
   });
+  const vendors = await prisma.eventVendor.findMany({
+    where: { businessKey: { in: Array.from(new Set(rows.map((row) => row.businessKey))) } },
+    select: { businessKey: true, displayName: true },
+  });
+  const names = new Map(vendors.map((vendor) => [vendor.businessKey, vendor.displayName]));
   return rows.map((row) => ({
     id: row.id,
     businessKey: row.businessKey,
+    businessName: names.get(row.businessKey) ?? businessNameFromKey(row.businessKey),
     fullName: row.fullName,
     email: row.email,
     phone: row.phone,

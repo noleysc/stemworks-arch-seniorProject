@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import {
-  DEFAULT_DISCLOSURE,
+  disclosureFor,
   DEFAULT_EVENT_LOCATION,
   DEFAULT_HOST_NAME,
   businessKeyFromName,
@@ -122,7 +122,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       capacity: input.capacity,
       ticketPriceCents,
       status: input.publish ? "open" : "draft",
-      disclosureText: DEFAULT_DISCLOSURE,
+      disclosureText: disclosureFor(input.hostDisplayName),
       hostDisplayName: input.hostDisplayName,
       coverTone: "ink",
       vendors: {

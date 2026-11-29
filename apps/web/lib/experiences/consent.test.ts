@@ -100,6 +100,8 @@ test("ticket purchase charges card and grants marketing consent only for that ve
   assert.equal(haven.length, 1);
   assert.equal(haven[0].email, "avery@example.com");
   assert.equal(haven[0].phone, "239-555-0100");
+  assert.ok(haven[0].businessName.length > 0);
+  assert.notEqual(haven[0].businessName, haven[0].businessKey);
   assert.equal(flowers.length, 0);
 
   const vendorView = await vendorGuestView(event.id, "jade_flowers");

@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { getDemoSession } from "@/lib/auth/session";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
 import { listAppointments } from "@/lib/experiences/appointments";
 import { listExperienceEvents } from "@/lib/experiences/events";
 import { formatMoney } from "@/lib/money";
@@ -55,6 +55,7 @@ export default async function PamperedSoulHomePage() {
           href={canCreate ? "/thepamperedsoul/crm" : "/thepamperedsoul/guests"}
           title={canCreate ? "CRM & guests" : "Guests"}
         />
+        {canCreate ? <HubCard href="/thepamperedsoul/appearance" title="Appearance" meta="Guest look" /> : null}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -81,7 +82,7 @@ export default async function PamperedSoulHomePage() {
             <div className="mt-4 space-y-2 text-sm text-slate-700">
               <p className="text-lg font-medium text-slate-950">{nextEvent.title}</p>
               <p>
-                {nextEvent.startsAtLabel ?? formatDate(nextEvent.startsOn)} · {nextEvent.ticketCount}/
+                {formatEventWhen(nextEvent.startsOn, nextEvent.startsAtLabel)} · {nextEvent.ticketCount}/
                 {nextEvent.capacity} tickets · {nextEvent.statusLabel}
               </p>
               <div className="flex flex-wrap gap-2 pt-2">
@@ -141,7 +142,7 @@ export default async function PamperedSoulHomePage() {
                     <span className="font-medium text-slate-950">{row.serviceTitle}</span>
                     <span className="text-slate-600">
                       {" "}
-                      · {row.clientName} · {row.appointmentOn} {row.startsAtLabel}
+                      · {row.clientName} · {formatEventWhen(row.appointmentOn, row.startsAtLabel)}
                     </span>
                   </span>
                 </li>

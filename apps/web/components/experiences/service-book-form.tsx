@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { businessToday } from "@/lib/dates";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { APPOINTMENT_TIME_OPTIONS } from "@/lib/experiences/appointment-times";
 import {
@@ -25,6 +26,7 @@ const LOOP_RESET_MS = 12000;
 
 export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
   const groups = useMemo(() => spaServicesByCategory(), []);
+  const minDate = useMemo(() => businessToday(), []);
   const [appointmentOn, setAppointmentOn] = useState("");
   const bookable = useMemo(
     () => bookableSpaServicesForDate(appointmentOn || null),
@@ -244,6 +246,7 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
             id="appointmentOn"
             name="appointmentOn"
             type="date"
+            min={minDate}
             required
             className="bg-white text-slate-950"
             value={appointmentOn}

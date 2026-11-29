@@ -8,7 +8,8 @@
   }
 
   .font-display {
-    font-family: var(--font-newsreader), Georgia, "Times New Roman", serif;
+    /* --ps-font-display is set by the spa's guest appearance on invite and booking pages. */
+    font-family: var(--ps-font-display, var(--font-newsreader), Georgia, "Times New Roman", serif);
   }
 }
 

@@ -27,8 +27,11 @@ export const DEFAULT_HOST_NAME = "The Pampered Soul";
 
 export const DEFAULT_EVENT_LOCATION = "16313 S Tamiami Trail, Fort Myers, FL 33908";
 
-export const DEFAULT_DISCLOSURE =
-  "Buying a ticket shares your details with The Pampered Soul for this event. Checking a box below grants that business marketing consent (email and SMS). Leave boxes unchecked if you only want event updates. A ticket is not marketing consent — one ticket does not consent for every vendor.";
+/** Consent copy shown at checkout. Names the host the guest sees on the invite. */
+export function disclosureFor(hostName: string) {
+  return `Buying a ticket shares your details with ${hostName.trim() || DEFAULT_HOST_NAME} for this event. Checking a box below grants that business marketing consent (email and SMS). Leave boxes unchecked if you only want event updates. A ticket is not marketing consent — one ticket does not consent for every vendor.`;
+}
+
 
 export function eventStatusLabel(status: string) {
   return EVENT_STATUSES.find((item) => item.key === status)?.label ?? status;
@@ -47,6 +50,16 @@ export function formatTicketPrice(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
+/** One-line price summary for a set of ticket types: "Free", "$45.00", "from $20.00", or "Free or from $45.00". */
+export function ticketPriceSummary(pricesCents: number[]) {
+  if (pricesCents.length === 0) return "";
+  const lowest = Math.min(...pricesCents);
+  const paid = pricesCents.filter((cents) => cents > 0);
+  if (paid.length === 0) return "Free";
+  if (lowest === 0) return `Free or from ${formatTicketPrice(Math.min(...paid))}`;
+  return pricesCents.every((cents) => cents === lowest) ? formatTicketPrice(lowest) : `from ${formatTicketPrice(lowest)}`;
+}
+
 export function wallFirstName(fullName: string) {
   const part = fullName.trim().split(/\s+/)[0];
   return part || "Guest";
@@ -63,4 +76,13 @@ export function slugifyTitle(title: string) {
 
 export function businessKeyFromName(name: string) {
   return slugifyTitle(name).replace(/-/g, "_").slice(0, 40) || "host";
+}
+
+/** Readable name for a business key with no vendor record, e.g. "jade_haven" -> "Jade Haven". */
+export function businessNameFromKey(businessKey: string) {
+  return businessKey
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }

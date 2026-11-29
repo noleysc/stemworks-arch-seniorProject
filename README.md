@@ -77,7 +77,9 @@ Open **http://localhost:43123**
 | `/thepamperedsoul/calendar` | Schedule |
 | `/thepamperedsoul/bookings` | Spa appointments (staff book, lifecycle, MassageBook import) |
 | `/thepamperedsoul/daysheet` | Day sheet by therapist |
+| `/thepamperedsoul/providers` | Therapist roster and weekly hours |
 | `/thepamperedsoul/clients` | Spa client files and history |
+| `/thepamperedsoul/appearance` | Owner-only guest look for invites, booking, and services |
 | `/book/manage` | Client reschedule/cancel with confirmation code |
 | `/book` | Client books one spa service |
 | `/book?loop=1` | Lobby/kiosk loop for continuous display |

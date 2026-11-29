@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { DashboardTodoList } from "@/components/dashboard/todo-list";
 import { Button } from "@/components/ui/button";
 import type { DashboardPayload } from "@/lib/dashboard/types";
+import { formatDate, formatTimeZone } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { RequestError, requestErrorMessage, requestJson } from "@/lib/http";
@@ -109,7 +110,7 @@ export function DashboardBoard({
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{payload.tenant.name}</p>
             <h1 className="mt-1 font-display text-4xl text-stone-950">Command board</h1>
             <p className="mt-2 text-sm text-stone-600">
-              Business date {payload.businessDate} · {payload.timezone}
+              Business date {formatDate(payload.businessDate)} · {formatTimeZone(payload.timezone)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
@@ -239,7 +240,7 @@ export function DashboardBoard({
               <div key={item.id} className="min-w-[220px] rounded-xl border border-stone-200 p-3">
                 <span className={cn("mb-2 inline-block h-1.5 w-10 rounded-full", tokenClass[item.colorToken] ?? "bg-stone-500")} />
                 <p className="text-sm font-medium text-stone-950">{item.title}</p>
-                <p className="mt-1 text-xs text-stone-500">{item.dueOn}</p>
+                <p className="mt-1 text-xs text-stone-500">{formatDate(item.dueOn)}</p>
               </div>
             ))}
           </div>

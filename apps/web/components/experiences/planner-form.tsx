@@ -47,7 +47,7 @@ function nid(prefix: string) {
   return `${prefix}-${seq}`;
 }
 
-export function PlannerForm() {
+export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHostName?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +188,7 @@ export function PlannerForm() {
               <Input id="capacity" name="capacity" type="number" min={1} max={5000} defaultValue={24} required />
             </Field>
             <Field label="Host name" htmlFor="hostDisplayName">
-              <Input id="hostDisplayName" name="hostDisplayName" defaultValue={DEFAULT_HOST_NAME} required />
+              <Input id="hostDisplayName" name="hostDisplayName" defaultValue={defaultHostName} required />
             </Field>
           </div>
         </section>
@@ -352,7 +352,7 @@ export function PlannerForm() {
                       Remove
                     </button>
                   </div>
-                  <Label className="mt-3 block text-xs uppercase tracking-[0.16em] text-slate-500" htmlFor={`${item.localId}-time`}>
+                  <Label className="mt-3 block text-xs uppercase tracking-[0.16em] text-slate-600" htmlFor={`${item.localId}-time`}>
                     Time for this item
                   </Label>
                   <Input

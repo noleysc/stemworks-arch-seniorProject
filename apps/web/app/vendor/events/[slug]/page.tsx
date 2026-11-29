@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getDemoSession } from "@/lib/auth/session";
+import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { vendorGuestView } from "@/lib/experiences/crm";
 import { getEventBySlug } from "@/lib/experiences/events";
 
@@ -49,7 +50,7 @@ export default async function VendorEventPage({
           <Link href="/vendor" className="underline underline-offset-4">
             Vendor desk
           </Link>{" "}
-          · {businessKey}
+          · {event.vendors.find((vendor) => vendor.businessKey === businessKey)?.displayName ?? businessNameFromKey(businessKey)}
         </p>
         <h1 className="mt-1 font-display text-4xl text-stone-950">{event.title}</h1>
         <p className="mt-2 text-sm text-stone-600">

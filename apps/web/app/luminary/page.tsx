@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { outletLabel, statusLabel } from "@/lib/catalog";
 import { listBookings } from "@/lib/bookings";
-import { businessToday, formatDate, formatTime } from "@/lib/dates";
+import { businessToday, formatDate, formatTime, formatTimeZone } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { loadRentalAggregate } from "@/lib/rentals";
 
@@ -25,7 +25,7 @@ export default async function TodayPage() {
     <div className="space-y-8">
       <div className="max-w-2xl">
         <p className="text-sm text-stone-500">
-          Business date {formatDate(today)} · {aggregate.property.timezone}
+          Business date {formatDate(today)} · {formatTimeZone(aggregate.property.timezone)}
         </p>
         <h1 className="mt-2 font-display text-4xl leading-tight text-stone-950">Today</h1>
       </div>

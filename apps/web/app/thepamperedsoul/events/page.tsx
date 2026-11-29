@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
 import { getDemoSession } from "@/lib/auth/session";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { formatMoney } from "@/lib/money";
 import { listExperienceEvents } from "@/lib/experiences/events";
@@ -76,7 +76,7 @@ export default async function PamperedEventsPage() {
               <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">{event.summary}</p>
               <div className="mt-6 flex flex-wrap gap-3 text-sm text-slate-700">
                 <span className="rounded-full bg-slate-100 px-3 py-1">
-                  {event.startsAtLabel ?? formatDate(event.startsOn)}
+                  {formatEventWhen(event.startsOn, event.startsAtLabel)}
                 </span>
                 <span className="rounded-full bg-slate-100 px-3 py-1">{event.location}</span>
                 <span className="rounded-full bg-slate-100 px-3 py-1">
@@ -103,7 +103,7 @@ export default async function PamperedEventsPage() {
                   </Link>
                 ) : null}
                 <Link
-                  href="/thepamperedsoul/guests"
+                  href={`/thepamperedsoul/guests?event=${event.slug}`}
                   className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
                 >
                   Guest list

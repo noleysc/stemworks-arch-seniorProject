@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DashboardTodoRecord } from "@/lib/dashboard/todos";
+import { formatDate } from "@/lib/dates";
 import { RequestError, requestErrorMessage, requestJson } from "@/lib/http";
 
 export function DashboardTodoList({ tenantKey }: { tenantKey: string }) {
@@ -119,7 +120,7 @@ export function DashboardTodoList({ tenantKey }: { tenantKey: string }) {
                 />
                 <span className={todo.done ? "text-stone-400 line-through" : "text-stone-900"}>
                   {todo.title}
-                  {todo.dueOn ? <span className="ml-2 text-stone-500">· due {todo.dueOn}</span> : null}
+                  {todo.dueOn ? <span className="ml-2 text-stone-500">· due {formatDate(todo.dueOn)}</span> : null}
                 </span>
               </label>
               <button type="button" className="text-sm text-stone-500 underline" onClick={() => void remove(todo.id)}>

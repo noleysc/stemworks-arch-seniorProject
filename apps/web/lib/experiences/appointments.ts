@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
+import { businessToday } from "@/lib/dates";
 import {
   appointmentWindowMinutes,
   windowsOverlap,
@@ -123,6 +124,9 @@ export async function bookServiceAppointment(
   }
   assertServiceAllowedOnDate(service.key, input.appointmentOn);
   if (!options?.bypassProviderHours) {
+    if (input.appointmentOn < businessToday()) {
+      throw new PublicError("Choose a date that is today or later.");
+    }
     await assertProviderHours({
       therapistLabel: input.therapistLabel,
       appointmentOn: input.appointmentOn,
@@ -143,6 +147,23 @@ export async function bookServiceAppointment(
   }
 
   const email = input.clientEmail.toLowerCase();
+  if (!options?.bypassOverlap) {
+    const duplicate = await prisma.serviceAppointment.findFirst({
+      where: {
+        ventureId: venture.id,
+        clientEmail: email,
+        appointmentOn: input.appointmentOn,
+        startsAtLabel: input.startsAtLabel,
+        status: { in: ACTIVE_STATUSES },
+      },
+    });
+    if (duplicate) {
+      throw new PublicError(
+        "You already have a booking at that time. Pick another time or contact the spa.",
+        409,
+      );
+    }
+  }
   const guest = await prisma.guestProfile.upsert({
     where: { email },
     update: {
@@ -391,6 +412,11 @@ export async function updateAppointment(id: string, raw: z.input<typeof updateAp
 
 export async function cancelAppointment(id: string) {
   return updateAppointment(id, { status: "cancelled" });
+}
+
+/** Staff cancel alias used by `/api/experiences/appointments/[id]/cancel`. */
+export async function cancelServiceAppointment(id: string) {
+  return cancelAppointment(id);
 }
 
 export async function collectAppointmentPayment(

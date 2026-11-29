@@ -3,6 +3,7 @@
 import { notFound } from "next/navigation";
 
 import { GuestInviteView } from "@/components/experiences/guest-invite-view";
+import { getSpaAppearance } from "@/lib/experiences/appearance";
 import { getEventBySlug, listGuestWall } from "@/lib/experiences/events";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function PublicEventPage({ params }: { params: { slug: string } }) {
   const event = await getEventBySlug(params.slug);
   if (!event || (event.status !== "open" && event.status !== "full")) notFound();
-  const wall = await listGuestWall(event.id);
+  const [wall, appearance] = await Promise.all([listGuestWall(event.id), getSpaAppearance()]);
 
-  return <GuestInviteView event={event} wall={wall} />;
+  return <GuestInviteView event={event} wall={wall} appearance={appearance} />;
 }
