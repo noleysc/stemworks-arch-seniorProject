@@ -415,7 +415,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
                   <li key={item.id} className="rounded-2xl border border-slate-900/10 bg-[#eef2f6] p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs uppercase tracking-[0.16em] text-slate-500">{item.startsAtLabel}</p>
+                        <p className="text-xs uppercase tracking-[0.16em] text-slate-600">{item.startsAtLabel}</p>
                         <p className="mt-1 font-medium">
                           {item.emoji ? `${item.emoji} ` : ""}
                           {item.title}

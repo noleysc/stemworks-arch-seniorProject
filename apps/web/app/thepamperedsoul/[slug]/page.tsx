@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 
 import { EventEditor } from "@/components/experiences/event-editor";
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
 import { getEventBySlug } from "@/lib/experiences/events";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export default async function ExperienceEditorPage({ params }: { params: { slug:
         </p>
         <h1 className="mt-2 font-display text-4xl leading-tight text-slate-950">{event.title}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-700">
-          {event.startsAtLabel ?? formatDate(event.startsOn)} · {event.location} · {event.tiers.length} ticket{" "}
+          {formatEventWhen(event.startsOn, event.startsAtLabel)} · {event.location} · {event.tiers.length} ticket{" "}
           {event.tiers.length === 1 ? "type" : "types"} · {event.ticketCount} sold
         </p>
       </div>

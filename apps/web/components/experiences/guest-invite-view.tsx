@@ -1,68 +1,97 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { RsvpForm } from "@/components/experiences/rsvp-form";
-import { formatDate } from "@/lib/dates";
-import { formatTicketPrice } from "@/lib/experiences/catalog";
+import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-theme";
+import { formatEventWhen } from "@/lib/dates";
+import type { SpaAppearance } from "@/lib/experiences/appearance-theme";
+import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog";
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
 
 type GuestInviteViewProps = {
   event: ExperienceEventRecord;
   wall: GuestWallEntry[];
+  appearance: SpaAppearance;
   /** Owner draft preview disables checkout and shows a banner. */
   preview?: boolean;
 };
 
 /** Shared Partiful-style guest invite surface used by `/e/{slug}` and owner preview. */
-export function GuestInviteView({ event, wall, preview = false }: GuestInviteViewProps) {
-  const tierPrices = event.tiers.map((tier) => tier.priceCents);
-  const fromPrice = tierPrices.length > 0 ? Math.min(...tierPrices) : event.ticketPriceCents;
+export function GuestInviteView({ event, wall, appearance, preview = false }: GuestInviteViewProps) {
+  const priceSummary = ticketPriceSummary(
+    event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : [event.ticketPriceCents],
+  );
   const treatments = event.itinerary.filter((item) => item.serviceKey);
   const checkoutEnabled = !preview && (event.status === "open" || event.status === "full");
+  const hostName = event.hostDisplayName || appearance.brandName;
 
   return (
-    <div className="relative overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_10%,rgba(251,191,36,0.28),transparent_34%),radial-gradient(circle_at_80%_0%,rgba(56,189,248,0.18),transparent_30%),linear-gradient(160deg,#111827_0%,#020617_55%,#000_100%)]" />
-      <div className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-amber-300/10 blur-3xl" />
+    <SpaGuestTheme
+      appearance={appearance}
+      surface="invite"
+      className={
+        preview
+          ? "relative overflow-hidden rounded-3xl border border-slate-900/10"
+          : "relative min-h-screen overflow-hidden"
+      }
+    >
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(circle at 20% 10%, var(--ps-wash-a), transparent 34%), radial-gradient(circle at 80% 0%, var(--ps-wash-b), transparent 30%), linear-gradient(160deg, var(--ps-bg) 0%, var(--ps-bg-mid) 55%, var(--ps-bg-end) 100%)`,
+        }}
+      />
       <div className="relative mx-auto grid max-w-6xl gap-10 px-4 pb-16 pt-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:pt-16">
-        <section className="space-y-8">
+        <section className="space-y-8" style={{ color: "var(--ps-fg)" }}>
           {preview ? (
-            <div className="rounded-2xl border border-amber-300/40 bg-amber-300/15 px-4 py-3 text-sm text-amber-50">
+            <div
+              className="rounded-2xl px-4 py-3 text-sm"
+              style={{
+                border: "1px solid var(--ps-panel-border)",
+                background: "var(--ps-wash-a)",
+                color: "var(--ps-fg)",
+              }}
+            >
               Owner preview · guests cannot open this page until you publish
               {event.status === "draft" ? " (still a draft)." : "."}
             </div>
           ) : null}
 
           <div className="space-y-4">
-            <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-amber-100/80">
-              Hosted by {event.hostDisplayName}
-            </p>
-            <h1 className="max-w-xl font-display text-5xl leading-[0.95] text-white sm:text-7xl">
+            <SpaBrandMark appearance={appearance} label={`Hosted by ${hostName}`} />
+            <h1
+              className="max-w-xl text-5xl leading-[0.95] sm:text-7xl"
+              style={{ fontFamily: "var(--ps-font-display)", color: "var(--ps-fg)" }}
+            >
               {event.title}
             </h1>
-            <p className="max-w-lg text-base leading-7 text-slate-300">{event.summary}</p>
+            <p className="max-w-lg text-base leading-7" style={{ color: "var(--ps-muted)" }}>
+              {event.summary}
+            </p>
           </div>
 
-          <div className="flex flex-wrap gap-3 text-sm text-slate-100">
-            <Meta>{event.startsAtLabel ?? formatDate(event.startsOn)}</Meta>
+          <div className="flex flex-wrap gap-3 text-sm" style={{ color: "var(--ps-fg)" }}>
+            <Meta>{formatEventWhen(event.startsOn, event.startsAtLabel)}</Meta>
             <Meta>{event.location}</Meta>
             <Meta>
-              {event.goingCount} going · from {formatTicketPrice(fromPrice)}
+              {event.goingCount} going · {priceSummary}
             </Meta>
           </div>
 
           {treatments.length > 0 ? (
-            <section className="rounded-[1.75rem] border border-white/10 bg-white/5 p-5 backdrop-blur">
-              <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Spa menu</p>
-              <h2 className="mt-1 font-display text-2xl">Treatments on this night</h2>
+            <Panel>
+              <Eyebrow>Spa menu</Eyebrow>
+              <h2 className="mt-1 text-2xl" style={{ fontFamily: "var(--ps-font-display)" }}>
+                Treatments on this night
+              </h2>
               <ul className="mt-5 grid gap-3 sm:grid-cols-2">
                 {treatments.map((item) => (
-                  <li key={item.id} className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
-                    <p className="font-medium text-white">
-                      {item.emoji ? `${item.emoji} ` : ""}
+                  <li key={item.id} className="rounded-2xl px-4 py-3" style={innerCardStyle}>
+                    <p className="font-medium" style={{ color: "var(--ps-fg)" }}>
+                      {item.emoji && appearance.showServiceIcons ? `${item.emoji} ` : ""}
                       {item.title}
                     </p>
-                    <p className="mt-1 text-sm text-slate-300">
+                    <p className="mt-1 text-sm" style={{ color: "var(--ps-muted)" }}>
                       {[
                         item.startsAtLabel !== THROUGHOUT_LABEL ? item.startsAtLabel : null,
                         formatDuration(item.durationMinutes),
@@ -71,81 +100,109 @@ export function GuestInviteView({ event, wall, preview = false }: GuestInviteVie
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {item.detail ? <p className="mt-2 text-sm leading-5 text-slate-400">{item.detail}</p> : null}
+                    {item.detail ? (
+                      <p className="mt-2 text-sm leading-5" style={{ color: "var(--ps-muted)" }}>
+                        {item.detail}
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
-            </section>
+            </Panel>
           ) : null}
 
           {event.itinerary.length > 0 ? (
-            <section className="rounded-[1.75rem] border border-white/10 bg-white/5 p-5 backdrop-blur">
-              <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Itinerary</p>
-              <h2 className="mt-1 font-display text-2xl">The night</h2>
+            <Panel>
+              <Eyebrow>Itinerary</Eyebrow>
+              <h2 className="mt-1 text-2xl" style={{ fontFamily: "var(--ps-font-display)" }}>
+                The night
+              </h2>
               <ol className="mt-5 space-y-4">
                 {event.itinerary.map((item) => (
                   <li key={item.id} className="grid grid-cols-[5.5rem_1fr] gap-3 text-sm">
-                    <span className="pt-0.5 text-slate-400">{item.startsAtLabel}</span>
+                    <span className="pt-0.5" style={{ color: "var(--ps-muted)" }}>
+                      {item.startsAtLabel}
+                    </span>
                     <span>
-                      <span className="font-medium text-white">
-                        {item.emoji ? `${item.emoji} ` : ""}
+                      <span className="font-medium" style={{ color: "var(--ps-fg)" }}>
+                        {item.emoji && (appearance.showServiceIcons || !item.serviceKey) ? `${item.emoji} ` : ""}
                         {item.title}
                       </span>
                       {item.serviceKey ? (
-                        <span className="block text-slate-400">
+                        <span className="block" style={{ color: "var(--ps-muted)" }}>
                           {[formatDuration(item.durationMinutes), formatMenuPrice(item.menuPriceCents)]
                             .filter(Boolean)
                             .join(" · ")}
                         </span>
                       ) : null}
-                      {item.placeLabel ? <span className="block text-slate-400">{item.placeLabel}</span> : null}
-                      {item.detail ? <span className="mt-1 block text-slate-300">{item.detail}</span> : null}
+                      {item.placeLabel ? (
+                        <span className="block" style={{ color: "var(--ps-muted)" }}>
+                          {item.placeLabel}
+                        </span>
+                      ) : null}
+                      {item.detail ? (
+                        <span className="mt-1 block" style={{ color: "var(--ps-muted)" }}>
+                          {item.detail}
+                        </span>
+                      ) : null}
                     </span>
                   </li>
                 ))}
               </ol>
-            </section>
+            </Panel>
           ) : null}
 
-          <section className="rounded-[1.75rem] border border-white/10 bg-white/5 p-5 backdrop-blur">
+          <Panel>
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Who is going</p>
-                <h2 className="mt-1 font-display text-2xl">The wall</h2>
+                <Eyebrow>Who is going</Eyebrow>
+                <h2 className="mt-1 text-2xl" style={{ fontFamily: "var(--ps-font-display)" }}>
+                  The wall
+                </h2>
               </div>
-              <p className="text-sm text-slate-400">{event.ticketCount} tickets claimed</p>
+              <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
+                {event.ticketCount} {event.ticketCount === 1 ? "ticket" : "tickets"} claimed
+              </p>
             </div>
             {wall.length === 0 ? (
-              <p className="mt-4 text-sm leading-6 text-slate-300">
+              <p className="mt-4 text-sm leading-6" style={{ color: "var(--ps-muted)" }}>
                 Be first on the wall. Grab a ticket and optionally share your first name.
               </p>
             ) : (
               <ul className="mt-5 grid gap-3 sm:grid-cols-2">
                 {wall.map((guest, index) => (
-                  <li
-                    key={`${guest.wallName}-${index}`}
-                    className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3"
-                  >
-                    <p className="font-medium text-white">{guest.wallName}</p>
-                    <p className="text-sm text-slate-400">
+                  <li key={`${guest.wallName}-${index}`} className="rounded-2xl px-4 py-3" style={innerCardStyle}>
+                    <p className="font-medium" style={{ color: "var(--ps-fg)" }}>
+                      {guest.wallName}
+                    </p>
+                    <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
                       {guest.guestNote || `${guest.ticketQuantity} ticket${guest.ticketQuantity > 1 ? "s" : ""}`}
                     </p>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </Panel>
 
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">With</p>
-            <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-              {event.vendors.map((vendor) => (
-                <li key={vendor.id} className="rounded-full border border-white/15 px-3 py-1 text-slate-200">
-                  {vendor.displayName}
-                </li>
-              ))}
-            </ul>
-          </div>
+          {event.vendors.length > 0 ? (
+            <div>
+              <Eyebrow>With</Eyebrow>
+              <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+                {event.vendors.map((vendor) => (
+                  <li
+                    key={vendor.id}
+                    className="rounded-full px-3 py-1"
+                    style={{
+                      border: "1px solid var(--ps-panel-border)",
+                      color: "var(--ps-fg)",
+                    }}
+                  >
+                    {vendor.displayName}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
 
         {checkoutEnabled ? (
@@ -166,19 +223,30 @@ export function GuestInviteView({ event, wall, preview = false }: GuestInviteVie
             }))}
           />
         ) : (
-          <aside className="rounded-[1.75rem] border border-white/10 bg-white/5 p-6 text-slate-200 backdrop-blur">
-            <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Tickets</p>
-            <h2 className="mt-1 font-display text-3xl text-white">Checkout locked</h2>
-            <p className="mt-3 text-sm leading-6 text-slate-300">
+          <aside
+            className="rounded-[1.75rem] p-6 backdrop-blur"
+            style={{
+              background: "var(--ps-panel)",
+              border: "1px solid var(--ps-panel-border)",
+              color: "var(--ps-fg)",
+            }}
+          >
+            <Eyebrow>Tickets</Eyebrow>
+            <h2 className="mt-1 text-3xl" style={{ fontFamily: "var(--ps-font-display)" }}>
+              Checkout locked
+            </h2>
+            <p className="mt-3 text-sm leading-6" style={{ color: "var(--ps-muted)" }}>
               {preview
                 ? "Publishing makes tickets available on the public event page."
                 : "Tickets are not available for this event right now."}
             </p>
             <ul className="mt-5 space-y-3">
               {event.tiers.map((tier) => (
-                <li key={tier.id} className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
-                  <p className="font-medium text-white">{tier.label}</p>
-                  <p className="text-sm text-slate-400">
+                <li key={tier.id} className="rounded-2xl px-4 py-3" style={innerCardStyle}>
+                  <p className="font-medium" style={{ color: "var(--ps-fg)" }}>
+                    {tier.label}
+                  </p>
+                  <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
                     {formatTicketPrice(tier.priceCents)} · {tier.quantityAvailable} seats
                   </p>
                 </li>
@@ -187,10 +255,47 @@ export function GuestInviteView({ event, wall, preview = false }: GuestInviteVie
           </aside>
         )}
       </div>
-    </div>
+    </SpaGuestTheme>
+  );
+}
+
+const innerCardStyle = {
+  background: "var(--ps-inset)",
+  border: "1px solid var(--ps-panel-border)",
+} as const;
+
+function Panel({ children }: { children: React.ReactNode }) {
+  return (
+    <section
+      className="rounded-[1.75rem] p-5 backdrop-blur"
+      style={{
+        background: "var(--ps-panel)",
+        border: "1px solid var(--ps-panel-border)",
+      }}
+    >
+      {children}
+    </section>
+  );
+}
+
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-[11px] uppercase tracking-[0.2em]" style={{ color: "var(--ps-accent-text)" }}>
+      {children}
+    </p>
   );
 }
 
 function Meta({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">{children}</span>;
+  return (
+    <span
+      className="rounded-full px-3 py-1.5"
+      style={{
+        border: "1px solid var(--ps-panel-border)",
+        background: "var(--ps-panel)",
+      }}
+    >
+      {children}
+    </span>
+  );
 }

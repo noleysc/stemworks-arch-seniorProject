@@ -102,6 +102,25 @@ export function formatDate(value: string | null | undefined): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
+/** "America/New_York" -> "Eastern Time". Unknown zone ids are returned unchanged. */
+export function formatTimeZone(timeZone: string): string {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" })
+      .formatToParts(new Date(0))
+      .find((item) => item.type === "timeZoneName");
+    return part?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+/** "Dec 11, 2026 · 7:00 PM". Events store the day and the time label separately. */
+export function formatEventWhen(startsOn: string | null | undefined, startsAtLabel?: string | null): string {
+  const date = formatDate(startsOn);
+  const time = startsAtLabel?.trim();
+  return time ? `${date} · ${time}` : date;
+}
+
 /** Calendar-day delta from `from` to `to` (`YYYY-MM-DD`), both read as UTC midnight. */
 export function dayDelta(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00.000Z`);

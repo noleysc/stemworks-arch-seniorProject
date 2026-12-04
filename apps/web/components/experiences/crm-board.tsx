@@ -3,7 +3,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { FOLLOW_UP_STATUSES } from "@/lib/experiences/catalog";
 import type { CrmContactRecord } from "@/lib/experiences/crm";
@@ -11,20 +11,19 @@ import { requestErrorMessage, requestJson } from "@/lib/http";
 
 export function CrmBoard({
   contacts,
+  businesses,
   businessFilter,
 }: {
   contacts: CrmContactRecord[];
+  businesses: { key: string; name: string }[];
   businessFilter: string;
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revokeEmail, setRevokeEmail] = useState("");
-  const [revokeBusiness, setRevokeBusiness] = useState(businessFilter || "jade_haven");
-
-  const businesses = useMemo(
-    () => Array.from(new Set(contacts.map((contact) => contact.businessKey))).sort(),
-    [contacts],
+  const [revokeBusiness, setRevokeBusiness] = useState(
+    businesses.some((item) => item.key === businessFilter) ? businessFilter : (businesses[0]?.key ?? ""),
   );
 
   async function updateFollowUp(id: string, followUpStatus: string) {
@@ -72,17 +71,20 @@ export function CrmBoard({
           <input
             value={revokeEmail}
             onChange={(event) => setRevokeEmail(event.target.value)}
+            type="email"
+            aria-label="Guest email"
             placeholder="guest@email.com"
             className="flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-sm"
           />
           <select
+            aria-label="Business"
             value={revokeBusiness}
             onChange={(event) => setRevokeBusiness(event.target.value)}
             className="rounded-2xl border border-slate-300 px-3 py-2 text-sm"
           >
-            {(businesses.length > 0 ? businesses : ["jade_haven", "jade_flowers", "charcuterie_co"]).map((key) => (
-              <option key={key} value={key}>
-                {key}
+            {businesses.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.name}
               </option>
             ))}
           </select>
@@ -97,7 +99,11 @@ export function CrmBoard({
       </div>
 
       {contacts.length === 0 ? (
-        <p className="text-sm text-slate-600">No authorized CRM contacts yet. Opt-ins arrive from RSVP.</p>
+        <p className="text-sm text-slate-600">
+          {businessFilter
+            ? "No opted-in contacts for this business yet."
+            : "No opted-in contacts yet. They appear when guests opt in while registering."}
+        </p>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-3xl border border-slate-900/10 bg-white/90">
           {contacts.map((contact) => (
@@ -105,13 +111,14 @@ export function CrmBoard({
               <div>
                 <p className="font-medium">{contact.fullName}</p>
                 <p className="text-sm text-slate-600">
-                  {contact.businessKey} · {contact.email ?? "no email"} · {contact.followUpLabel}
+                  {contact.businessName} · {contact.email ?? "no email"} · {contact.followUpLabel}
                 </p>
                 {contact.lastInteraction ? (
                   <p className="mt-1 text-sm text-slate-500">{contact.lastInteraction}</p>
                 ) : null}
               </div>
               <select
+                aria-label={`Follow-up status for ${contact.fullName}`}
                 disabled={pendingId === contact.id}
                 value={contact.followUpStatus}
                 onChange={(event) => updateFollowUp(contact.id, event.target.value)}

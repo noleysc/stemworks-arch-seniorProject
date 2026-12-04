@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { GuestInviteView } from "@/components/experiences/guest-invite-view";
+import { getSpaAppearance } from "@/lib/experiences/appearance";
 import { getEventBySlug, listGuestWall } from "@/lib/experiences/events";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function InvitePreviewPage({ params }: { params: { slug: string } }) {
   const event = await getEventBySlug(params.slug);
   if (!event) notFound();
-  const wall = await listGuestWall(event.id);
+  const [wall, appearance] = await Promise.all([listGuestWall(event.id), getSpaAppearance()]);
 
   return (
     <div className="space-y-4">
@@ -27,7 +28,7 @@ export default async function InvitePreviewPage({ params }: { params: { slug: st
           {event.statusLabel}
         </span>
       </div>
-      <GuestInviteView event={event} wall={wall} preview />
+      <GuestInviteView event={event} wall={wall} appearance={appearance} preview />
     </div>
   );
 }

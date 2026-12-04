@@ -2,15 +2,23 @@
 
 import Link from "next/link";
 
+import { EventSwitcher } from "@/components/experiences/event-switcher";
+import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { spaAppointmentReport } from "@/lib/experiences/appointments";
 import { appointmentStatusLabel, paymentStatusLabel } from "@/lib/experiences/appointment-catalog";
+import { listExperienceEvents } from "@/lib/experiences/events";
 import { eventScorecard } from "@/lib/experiences/scorecard";
 
 export const dynamic = "force-dynamic";
 
-export default async function ScorecardPage() {
-  const [scorecard, spaReport] = await Promise.all([eventScorecard(), spaAppointmentReport()]);
+export default async function ScorecardPage({ searchParams }: { searchParams?: { event?: string } }) {
+  const events = await listExperienceEvents();
+  const requested = events.find((item) => item.slug === searchParams?.event)?.slug;
+  const [scorecard, spaReport] = await Promise.all([
+    eventScorecard(requested),
+    spaAppointmentReport(),
+  ]);
   const checkInPct =
     scorecard?.checkInRate == null ? "—" : `${Math.round(scorecard.checkInRate * 100)}%`;
 
@@ -66,7 +74,9 @@ export default async function ScorecardPage() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="font-display text-3xl text-slate-950">Events</h2>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="font-display text-3xl text-slate-950">Events</h2>
+        </div>
         {!scorecard ? (
           <p className="text-sm text-slate-600">
             No event to score yet.{" "}
@@ -77,6 +87,10 @@ export default async function ScorecardPage() {
           </p>
         ) : (
           <>
+            <p className="text-sm text-slate-600">
+              {scorecard.title} · {formatDate(scorecard.startsOn)}
+            </p>
+            <EventSwitcher events={events} activeSlug={scorecard.slug} basePath="/thepamperedsoul/scorecard" />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Metric label="Tickets sold" value={String(scorecard.ticketsSold)} />
               <Metric label="Ticket revenue" value={formatMoney(scorecard.ticketRevenueCents)} />

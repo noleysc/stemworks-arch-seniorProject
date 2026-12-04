@@ -202,12 +202,14 @@ export function RsvpForm({
                 setQuantity((current) => Math.min(current, tier.remaining));
               }}
               className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
-                active ? "border-slate-950 bg-slate-950 text-white" : "border-slate-200 bg-slate-50"
+                active
+                  ? "border-[color:var(--ps-button,#0f172a)] bg-[color:var(--ps-button,#0f172a)] text-white"
+                  : "border-slate-200 bg-slate-50"
               } ${soldOut ? "opacity-45" : ""}`}
             >
               <span>
                 <span className="block font-medium">{tier.label}</span>
-                <span className={`block text-sm ${active ? "text-slate-300" : "text-slate-600"}`}>
+                <span className={`block text-sm ${active ? "" : "text-slate-600"}`}>
                   {soldOut ? "Sold out" : tier.description}
                 </span>
               </span>
@@ -314,7 +316,7 @@ export function RsvpForm({
       <button
         type="submit"
         disabled={pending || !selected || selected.remaining <= 0}
-        className="w-full rounded-full bg-[linear-gradient(135deg,#0f172a,#334155)] px-5 py-3 text-sm font-medium text-white disabled:opacity-60"
+        className="w-full rounded-full bg-[color:var(--ps-button,#0f172a)] px-5 py-3 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-60"
       >
         {pending
           ? totalCents > 0

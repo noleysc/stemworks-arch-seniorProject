@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { getDemoSession } from "@/lib/auth/session";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
 import { listAppointments } from "@/lib/experiences/appointments";
 import { listExperienceEvents } from "@/lib/experiences/events";
 
@@ -44,7 +44,7 @@ async function PamperedEmployee({ persona }: { persona: string }) {
                   <div>
                     <p className="font-medium text-stone-950">{event.title}</p>
                     <p className="text-stone-600">
-                      {event.startsAtLabel ?? formatDate(event.startsOn)} · {event.ticketCount}/{event.capacity} tickets
+                      {formatEventWhen(event.startsOn, event.startsAtLabel)} · {event.ticketCount}/{event.capacity} tickets
                     </p>
                   </div>
                   <Link href="/thepamperedsoul/guests" className="shrink-0 underline underline-offset-4">
@@ -65,7 +65,7 @@ async function PamperedEmployee({ persona }: { persona: string }) {
                 <li key={row.id} className="border-b border-stone-100 pb-2">
                   <p className="font-medium text-stone-950">{row.serviceTitle}</p>
                   <p className="text-stone-600">
-                    {row.clientName} · {row.appointmentOn} {row.startsAtLabel}
+                    {row.clientName} · {formatEventWhen(row.appointmentOn, row.startsAtLabel)}
                   </p>
                 </li>
               ))}

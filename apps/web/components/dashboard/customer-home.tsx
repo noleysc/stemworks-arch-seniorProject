@@ -3,9 +3,9 @@
 import Link from "next/link";
 
 import { getDemoSession } from "@/lib/auth/session";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
 import { listAppointments } from "@/lib/experiences/appointments";
-import { formatTicketPrice } from "@/lib/experiences/catalog";
+import { ticketPriceSummary } from "@/lib/experiences/catalog";
 import { listExperienceEvents } from "@/lib/experiences/events";
 
 export async function CustomerHome() {
@@ -93,14 +93,14 @@ export async function CustomerHome() {
         ) : (
           <ul className="mt-4 space-y-4">
             {openInvites.map((event) => {
-              const from = event.tiers[0] ? formatTicketPrice(event.tiers[0].priceCents) : null;
+              const price = ticketPriceSummary(event.tiers.map((tier) => tier.priceCents));
               return (
                 <li key={event.id} className="flex flex-wrap items-end justify-between gap-3 border-b border-stone-100 pb-3">
                   <div>
                     <p className="font-medium text-stone-950">{event.title}</p>
                     <p className="text-sm text-stone-600">
-                      {event.startsAtLabel ?? formatDate(event.startsOn)} · {event.location}
-                      {from ? ` · from ${from}` : ""}
+                      {formatEventWhen(event.startsOn, event.startsAtLabel)} · {event.location}
+                      {price ? ` · ${price}` : ""}
                     </p>
                   </div>
                   <Link href={`/e/${event.slug}`} className="rounded-full bg-stone-950 px-3 py-1.5 text-sm text-white">
@@ -130,7 +130,7 @@ export async function CustomerHome() {
               <li key={row.id} className="border-b border-stone-100 pb-2">
                 <p className="font-medium text-stone-950">{row.serviceTitle}</p>
                 <p className="text-stone-600">
-                  {row.appointmentOn} {row.startsAtLabel}
+                  {formatEventWhen(row.appointmentOn, row.startsAtLabel)}
                   {row.confirmationCode ? ` · ${row.confirmationCode}` : ""}
                 </p>
               </li>

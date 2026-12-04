@@ -17,9 +17,10 @@ Tenant: `pampered_soul`. Database venture key: `pampered_events` (kept for stabl
 | Day sheet | One-day book grouped by therapist | `/thepamperedsoul/daysheet` |
 | Therapists | Provider roster and weekly open hours | `/thepamperedsoul/providers` |
 | Spa clients | Preferences, staff notes, appointment history | `/thepamperedsoul/clients` |
-| Guests | Check-in for ticketed nights | `/thepamperedsoul/guests` |
+| Guests | Check-in for ticketed nights, one event at a time (`?event={slug}`) | `/thepamperedsoul/guests` |
 | CRM | Consented marketing contacts only | `/thepamperedsoul/crm` |
-| Scorecard | Spa appointment financials plus ticket revenue / consent | `/thepamperedsoul/scorecard` |
+| Scorecard | Spa appointment financials plus ticket revenue / consent (`?event={slug}`) | `/thepamperedsoul/scorecard` |
+| Appearance | Owner-only guest look for invites, booking, and services | `/thepamperedsoul/appearance` |
 | Dashboard | Founder board for this tenant | `/dashboard?tenant=pampered_soul` |
 
 Guest surfaces stay chrome-free:
@@ -35,6 +36,34 @@ Guest surfaces stay chrome-free:
 - Spa bookings and calendar sit beside invites.
 - CRM and scorecard are spa-business tools that also serve event nights.
 - The founder dashboard shows Pampered Soul as its own tenant, never mixed into Luminary or Diaz Ventures totals.
+
+## Guest appearance
+
+The owner sets the guest-facing look at `/thepamperedsoul/appearance`. It is stored in `VentureAppearance` (one row per venture) and applies to `/e/{slug}`, the owner invite preview, `/book`, and `/book?loop=1`. The owner desk keeps the Stemworks shell.
+
+| Setting | Applies to |
+| --- | --- |
+| Brand name, tagline, logo link | Booking page header; default host name on new events |
+| Brand color | Buttons and selected tickets/services; background of the "Brand night" surface |
+| Accent color | Small labels and the background glow |
+| Headline font | Invite and booking headings |
+| Invite background / Booking background | Chosen separately: Brand night, Warm spa, or Daylight |
+| Booking headline and intro | `/book` |
+| Service icons, service descriptions | Service list on `/book`; treatments on invites |
+
+- Theme math lives in `apps/web/lib/experiences/appearance-theme.ts` (pure, client-safe); persistence in `appearance.ts`.
+- `SpaGuestTheme` scopes the look with `--ps-*` CSS variables. Forms fall back to the original slate colors outside a theme.
+- Text colors are derived from the background, so any owner-picked color keeps WCAG AA contrast. Pale brand colors are deepened for night backgrounds and buttons.
+- "Reset to default" deletes the row and restores the original dark invite and warm booking page.
+- `PATCH` and `DELETE /api/experiences/appearance` require a signed-in owner.
+
+## Service booking rules
+
+- Dates before today (business time, America/New_York) are rejected.
+- The same client email cannot hold two active bookings at one date and time.
+- Overlaps are checked per therapist; two therapists may share a clock slot.
+- Named therapists must book inside their weekly hours (`/thepamperedsoul/providers`).
+- Staff cancel from `/thepamperedsoul/bookings` or the client manage link; cancelled bookings leave the active list and calendar.
 
 ## MassageBook replacement
 

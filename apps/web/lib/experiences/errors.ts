@@ -30,6 +30,10 @@ export function validationMessage(error: ZodError): string {
     tierKey: "Choose an available ticket type.", ticketQuantity: "Choose between 1 and 8 tickets.",
     serviceKey: "Choose an available spa service.", followUpStatus: "Choose a valid follow-up status.",
     businessKey: "Choose a participating business.", payment: "Enter payment details for this paid ticket.",
+    brandColor: "Enter the brand color as a hex code like #1F3A3A.", accentColor: "Enter the accent color as a hex code like #C4A574.",
+    logoUrl: "Enter a logo link that starts with https:// or leave it blank.",
+    inviteSurface: "Choose a background for event invites.", bookingSurface: "Choose a background for the booking page.",
+    fontKey: "Choose a headline font.",
   };
   if (messages[field]) return messages[field];
   const labels: Record<string, string> = {
@@ -38,6 +42,7 @@ export function validationMessage(error: ZodError): string {
     price: "ticket price", quantityAvailable: "ticket quantity", displayName: "business name", roleLabel: "business role",
     fullName: "name", clientName: "name", guestNote: "guest-wall note", notes: "note", lastInteraction: "follow-up note",
     detail: "itinerary description", placeLabel: "itinerary location", emoji: "itinerary symbol",
+    brandName: "brand name", tagline: "tagline", bookingHeadline: "booking headline", bookingIntro: "booking intro",
   };
   const label = labels[field];
   if (label && issue.code === "too_big") {

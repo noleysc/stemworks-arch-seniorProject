@@ -4,7 +4,8 @@ import Link from "next/link";
 
 import { getDemoSession } from "@/lib/auth/session";
 import type { VentureKey } from "@/lib/auth/ventures";
-import { formatDate } from "@/lib/dates";
+import { formatEventWhen } from "@/lib/dates";
+import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { listCrmContacts } from "@/lib/experiences/crm";
 import { listExperienceEvents } from "@/lib/experiences/events";
 
@@ -33,8 +34,8 @@ export async function VendorHome() {
           <h1 className="mt-1 font-display text-4xl text-stone-950">{persona}</h1>
         </div>
         <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
-          <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Demo partner key</p>
-          <p className="mt-2 font-display text-3xl text-stone-950">{businessKey}</p>
+          <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Demo partner</p>
+          <p className="mt-2 font-display text-3xl text-stone-950">{businessNameFromKey(businessKey)}</p>
           <p className="mt-2 text-sm text-stone-600">
             {venture === "luminary"
               ? "Outlet and AV partners attach to Luminary events when that feed is wired."
@@ -92,7 +93,7 @@ export async function VendorHome() {
                 <div>
                   <p className="font-medium text-stone-950">{event.title}</p>
                   <p className="text-sm text-stone-600">
-                    {event.startsAtLabel ?? formatDate(event.startsOn)} · {vendor.roleLabel} · {event.statusLabel}
+                    {formatEventWhen(event.startsOn, event.startsAtLabel)} · {vendor.roleLabel} · {event.statusLabel}
                   </p>
                 </div>
                 <Link

@@ -20,6 +20,7 @@ const allLinks = [
   { href: "/thepamperedsoul/guests", label: "Guests", match: "prefix" as const, roles: ["owner", "employee"] as AppRole[] },
   { href: "/thepamperedsoul/crm", label: "CRM", match: "prefix" as const, roles: ["owner"] as AppRole[] },
   { href: "/thepamperedsoul/scorecard", label: "Scorecard", match: "prefix" as const, roles: ["owner"] as AppRole[] },
+  { href: "/thepamperedsoul/appearance", label: "Appearance", match: "prefix" as const, roles: ["owner"] as AppRole[] },
 ];
 
 function isActive(pathname: string, link: (typeof allLinks)[number]) {
@@ -38,6 +39,7 @@ function isActive(pathname: string, link: (typeof allLinks)[number]) {
         !pathname.startsWith("/thepamperedsoul/guests") &&
         !pathname.startsWith("/thepamperedsoul/crm") &&
         !pathname.startsWith("/thepamperedsoul/scorecard") &&
+        !pathname.startsWith("/thepamperedsoul/appearance") &&
         pathname !== "/thepamperedsoul")
     );
   }

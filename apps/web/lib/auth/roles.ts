@@ -295,6 +295,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
       if (pathname.startsWith("/thepamperedsoul/new")) return false;
       if (pathname.startsWith("/thepamperedsoul/crm")) return false;
       if (pathname.startsWith("/thepamperedsoul/scorecard")) return false;
+      if (pathname.startsWith("/thepamperedsoul/appearance")) return false;
     }
     return pathname.startsWith(getVenture(venture).deskHref) || pathname.startsWith("/dashboard");
   }

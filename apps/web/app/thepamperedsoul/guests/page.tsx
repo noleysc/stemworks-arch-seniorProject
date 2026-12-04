@@ -4,13 +4,16 @@ import Link from "next/link";
 
 import { CheckInBoard } from "@/components/experiences/check-in-board";
 import { getDemoSession } from "@/lib/auth/session";
-import { getPrimaryEvent, listRegistrations } from "@/lib/experiences/events";
+import { formatEventWhen } from "@/lib/dates";
+import { EventSwitcher } from "@/components/experiences/event-switcher";
+import { getPrimaryEvent, listExperienceEvents, listRegistrations } from "@/lib/experiences/events";
 
 export const dynamic = "force-dynamic";
 
-export default async function GuestsPage() {
+export default async function GuestsPage({ searchParams }: { searchParams?: { event?: string } }) {
   const { definition } = getDemoSession();
-  const event = await getPrimaryEvent();
+  const events = await listExperienceEvents();
+  const event = events.find((item) => item.slug === searchParams?.event) ?? (await getPrimaryEvent());
   if (!event) {
     return (
       <p className="text-sm text-slate-600">
@@ -33,7 +36,9 @@ export default async function GuestsPage() {
   return (
     <div className="space-y-6">
       <div className="max-w-2xl">
-        <p className="text-sm text-slate-600">{event.title}</p>
+        <p className="text-sm text-slate-600">
+          {event.title} · {formatEventWhen(event.startsOn, event.startsAtLabel)}
+        </p>
         <h1 className="mt-2 font-display text-4xl text-slate-950">Guest list & check-in</h1>
         <p className="mt-3 text-sm leading-6 text-slate-700">
           Tickets and check-in are operational. Marketing consent only comes from the event registration checkboxes —
@@ -48,6 +53,7 @@ export default async function GuestsPage() {
           </p>
         )}
       </div>
+      <EventSwitcher events={events} activeSlug={event.slug} basePath="/thepamperedsoul/guests" />
       <CheckInBoard registrations={registrations} />
     </div>
   );
