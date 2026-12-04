@@ -550,7 +550,7 @@ export async function listSpaClients(query?: string) {
     });
   }
 
-  for (const [email, history] of byEmail) {
+  for (const [email, history] of Array.from(byEmail.entries())) {
     if (seen.has(email) || email.startsWith("name:")) continue;
     if (
       query &&

@@ -13,7 +13,7 @@ import {
   type DayHours,
   type SpaProviderRecord,
   type WeeklyHours,
-} from "@/lib/experiences/providers";
+} from "@/lib/experiences/providers-shared";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
 const DAY_LABELS = [
