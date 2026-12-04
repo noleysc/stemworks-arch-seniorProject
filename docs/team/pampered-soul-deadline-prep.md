@@ -6,7 +6,9 @@ Working pack for the conditional MassageBook cutover. Parent schedule: [pampered
 
 | Today | Next hard gate | Target readiness | Commercial launch |
 | --- | --- | --- | --- |
-| Fri Nov 27, 2026 | Mon Nov 30 walkthrough | Fri Dec 11, 2026 | Sat Dec 12, 2026 |
+| Fri Dec 4, 2026 | Dec 7–8 QA | Fri Dec 11, 2026 | Sat Dec 12, 2026 |
+
+Dec 4 runbook: [pampered-soul-dec4-status.md](pampered-soul-dec4-status.md). Email/SMS work is deferred.
 
 **Working posture until Dec 1 decides otherwise:** keep MassageBook as system of record. Treat Stemworks spa features as additive. Full cutover on Dec 11 is not assumed feasible until high-risk gaps below are either closed or explicitly deferred into a limited launch.
 

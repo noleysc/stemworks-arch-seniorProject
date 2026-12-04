@@ -159,6 +159,18 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
         {receipt.confirmationCode ? (
           <p className="mt-4 font-mono text-lg font-semibold text-slate-950">{receipt.confirmationCode}</p>
         ) : null}
+        {receipt.confirmationCode ? (
+          <p className="mt-3 text-sm text-slate-700">
+            Reschedule or cancel anytime at{" "}
+            <a
+              className="underline underline-offset-4"
+              href={`/book/manage?code=${encodeURIComponent(receipt.confirmationCode)}`}
+            >
+              /book/manage
+            </a>{" "}
+            with this code.
+          </p>
+        ) : null}
         {loop && resetIn != null ? (
           <p className="mt-4 text-sm font-medium text-slate-700">Next guest in {resetIn}s…</p>
         ) : (

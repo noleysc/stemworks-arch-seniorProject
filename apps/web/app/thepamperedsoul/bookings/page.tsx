@@ -23,6 +23,12 @@ export default async function ServiceBookingsPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
+            href="/thepamperedsoul/daysheet"
+            className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
+          >
+            Day sheet
+          </Link>
+          <Link
             href="/thepamperedsoul/clients"
             className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
           >

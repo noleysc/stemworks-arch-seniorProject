@@ -13,7 +13,8 @@ Tenant: `pampered_soul`. Database venture key: `pampered_events` (kept for stabl
 | Today | See open invites, upcoming bookings, and shortcuts | `/thepamperedsoul` |
 | Events | Create and publish ticketed invites | `/thepamperedsoul/events`, `/thepamperedsoul/new`, `/thepamperedsoul/[slug]` |
 | Schedule | Month view of invites, spa bookings, and guests | `/thepamperedsoul/calendar` |
-| Spa services | Individual appointments booked by clients or staff | `/thepamperedsoul/bookings`, public `/book` |
+| Spa services | Individual appointments booked by clients or staff | `/thepamperedsoul/bookings`, public `/book`, manage `/book/manage` |
+| Day sheet | One-day book grouped by therapist | `/thepamperedsoul/daysheet` |
 | Spa clients | Preferences, staff notes, appointment history | `/thepamperedsoul/clients` |
 | Guests | Check-in for ticketed nights | `/thepamperedsoul/guests` |
 | CRM | Consented marketing contacts only | `/thepamperedsoul/crm` |

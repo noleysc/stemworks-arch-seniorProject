@@ -164,6 +164,65 @@ test("booking rejects overlapping active appointments", async () => {
   await cleanupEmail(emailB);
 });
 
+test("Throwback Thursday cannot be booked on a non-Thursday", async () => {
+  const email = "thursday-rule@example.com";
+  await cleanupEmail(email);
+
+  // 2026-12-22 is a Tuesday
+  await assert.rejects(
+    () =>
+      bookServiceAppointment({
+        serviceKey: "throwback-thursday",
+        appointmentOn: "2026-12-22",
+        startsAtLabel: "10:00 AM",
+        clientName: "Thursday Client",
+        clientEmail: email,
+        clientPhone: "239-555-0700",
+        payLater: true,
+      }),
+    /thursday/i,
+  );
+
+  // 2026-12-24 is a Thursday
+  const ok = await bookServiceAppointment({
+    serviceKey: "throwback-thursday",
+    appointmentOn: "2026-12-24",
+    startsAtLabel: "10:00 AM",
+    clientName: "Thursday Client",
+    clientEmail: email,
+    clientPhone: "239-555-0700",
+    payLater: true,
+  });
+  assert.equal(ok.serviceKey, "throwback-thursday");
+  await cleanupEmail(email);
+});
+
+test("confirmation code lookup and day sheet group appointments", async () => {
+  const email = "daysheet@example.com";
+  await cleanupEmail(email);
+
+  const booked = await bookServiceAppointment({
+    serviceKey: "swedish-50",
+    appointmentOn: "2026-12-29",
+    startsAtLabel: "9:00 AM",
+    clientName: "Day Sheet Client",
+    clientEmail: email,
+    clientPhone: "239-555-0800",
+    therapistLabel: "Tabatha",
+    payLater: true,
+  });
+
+  const { getAppointmentByConfirmationCode, daySheet } = await import("@/lib/experiences/appointments");
+  const found = await getAppointmentByConfirmationCode(booked.confirmationCode ?? "");
+  assert.equal(found.id, booked.id);
+
+  const sheet = await daySheet("2026-12-29");
+  assert.ok(sheet.count >= 1);
+  assert.ok(sheet.therapists.some((group) => group.therapistLabel === "Tabatha"));
+
+  await cleanupEmail(email);
+});
+
 test("MassageBook CSV import creates spa appointments", async () => {
   const email = "import-client@example.com";
   await cleanupEmail(email);

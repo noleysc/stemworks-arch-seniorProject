@@ -113,6 +113,7 @@ export async function bookServiceAppointment(raw: z.input<typeof bookAppointment
   if (service.menuPriceCents == null) {
     throw new PublicError("That service needs a quoted price — call the spa to book it.");
   }
+  assertServiceAllowedOnDate(service.key, input.appointmentOn);
 
   const venture = await ensurePamperedEvents();
   await assertSlotAvailable({
@@ -228,6 +229,44 @@ export async function getAppointment(id: string) {
   return toRecord(row);
 }
 
+export async function getAppointmentByConfirmationCode(code: string) {
+  const trimmed = code.trim().toUpperCase();
+  if (!trimmed) throw new PublicError("Enter your confirmation code.");
+  const venture = await ensurePamperedEvents();
+  const row = await prisma.serviceAppointment.findFirst({
+    where: { ventureId: venture.id, confirmationCode: trimmed },
+  });
+  if (!row) throw new PublicError("We couldn’t find an appointment with that confirmation code.");
+  return toRecord(row);
+}
+
+/** Staff day sheet: active appointments for one business date, soonest first. */
+export async function daySheet(appointmentOn: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(appointmentOn)) {
+    throw new PublicError("Use a YYYY-MM-DD date for the day sheet.");
+  }
+  const rows = await listAppointments({
+    from: appointmentOn,
+    to: appointmentOn,
+    includeCancelled: false,
+  });
+  const byTherapist = new Map<string, ServiceAppointmentRecord[]>();
+  for (const row of rows) {
+    const key = row.therapistLabel?.trim() || "Unassigned";
+    const list = byTherapist.get(key) ?? [];
+    list.push(row);
+    byTherapist.set(key, list);
+  }
+  return {
+    appointmentOn,
+    count: rows.length,
+    appointments: rows,
+    therapists: Array.from(byTherapist.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([therapistLabel, appointments]) => ({ therapistLabel, appointments })),
+  };
+}
+
 export async function rescheduleAppointment(
   id: string,
   raw: z.input<typeof rescheduleAppointmentSchema>,
@@ -250,6 +289,7 @@ export async function rescheduleAppointment(
   if (service.menuPriceCents == null) {
     throw new PublicError("That service needs a quoted price — call the spa to book it.");
   }
+  assertServiceAllowedOnDate(service.key, input.appointmentOn);
 
   await assertSlotAvailable({
     ventureId: venture.id,
@@ -750,6 +790,20 @@ export function massageBookTemplateCsv() {
     "client_name,email,phone,service_key,service,date,time,price,status,notes,preferences,therapist",
     "Casey Client,casey@example.com,239-555-0100,swedish-50,50 min Swedish Massage,2026-12-15,2:00 PM,90.00,booked,Focus on shoulders,Medium pressure,Tabatha",
   ].join("\n");
+}
+
+/** Throwback Thursday and similar day-locked specials. */
+function assertServiceAllowedOnDate(serviceKey: string, appointmentOn: string) {
+  if (serviceKey !== "throwback-thursday") return;
+  const [year, month, day] = appointmentOn.split("-").map(Number);
+  if (!year || !month || !day) {
+    throw new PublicError("Use a YYYY-MM-DD date.");
+  }
+  // Business calendar date in America/New_York terms: treat the stored date as the local business day.
+  const weekday = new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
+  if (weekday !== 4) {
+    throw new PublicError("Throwback Thursday is only available on Thursdays. Choose a Thursday or another service.");
+  }
 }
 
 async function assertSlotAvailable(input: {
