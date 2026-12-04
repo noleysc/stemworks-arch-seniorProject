@@ -22,3 +22,8 @@ export function messagingPage(desk: EventDesk, status?: string) {
   if (status) params.set("status", status);
   return `/vendor/marketing${params.size ? `?${params}` : ""}`;
 }
+
+export function referralSource(value?: string | null) {
+  const source = value?.trim().toLowerCase();
+  return source && /^[a-z0-9_-]{1,60}$/.test(source) ? source : "direct";
+}

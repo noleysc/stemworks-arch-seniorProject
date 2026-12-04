@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { wallFirstName } from "@/lib/experiences/catalog";
 import { cardPaymentSchema, chargeTicketPayment, paymentMode } from "@/lib/experiences/payments";
 import { eventDeskForVenture, eventStripeKey, eventVenture } from "@/lib/experiences/event-scope";
-import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, referralSource, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
@@ -187,6 +187,9 @@ async function purchaseTickets(
       checkedInAt: null,
       registrationAnswers: JSON.stringify(answers),
       promoCode: input.promoCode || null,
+      referralSource: referralSource(input.referralSource),
+      feedbackRating: null,
+      feedbackText: null,
       smsReminderPhone,
       smsReminderConsentAt: smsReminderPhone ? new Date() : null,
       smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,

@@ -40,6 +40,7 @@ export function RsvpForm({
   disclosureText,
   tiers,
   questions = [],
+  referralSource,
   smsRemindersEnabled = false,
 }: {
   slug: string;
@@ -47,6 +48,7 @@ export function RsvpForm({
   disclosureText: string;
   tiers: Tier[];
   questions?: RegistrationQuestion[];
+  referralSource?: string;
   smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
@@ -116,6 +118,7 @@ export function RsvpForm({
         smsReminder: formData.get("smsReminder") === "on",
         answers: Object.fromEntries(questions.map(({ id }) => [id, String(formData.get(id) ?? "")])),
         promoCode: String(formData.get("promoCode") ?? "").trim(),
+        referralSource,
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));

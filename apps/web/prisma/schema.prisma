@@ -426,6 +426,7 @@ model ExperienceEvent {
   itineraryItems   EventItineraryItem[]
   registrations    EventRegistration[]
   mail              EventMail[]
+  traffic           EventTraffic[]
 
   @@index([ventureId, startsOn])
   @@index([startsAt])
@@ -519,6 +520,9 @@ model EventRegistration {
   promoCode        String?
   refundedCents    Int             @default(0)
   refunds          EventRefund[]
+  feedbackRating   Int?
+  feedbackText     String?
+  referralSource   String?
   messages         OutboundMessage[]
 
   @@unique([eventId, guestId])
@@ -535,6 +539,16 @@ model EventRefund {
   completedAt    DateTime?
 
   @@index([registrationId, completedAt])
+}
+
+model EventTraffic {
+  eventId   String
+  event     ExperienceEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  source    String
+  day       String
+  views     Int @default(0)
+
+  @@id([eventId, day, source])
 }
 
 model VendorConsent {

@@ -59,6 +59,7 @@ export function EventMailForm({ desk, slug, tiers, enabled }: {
           <select value={kind} onChange={(event) => setKind(event.target.value)} className="h-9 rounded-md border border-input bg-white px-3">
             <option value="announcement">Announcement to event guests</option>
             <option value="invite">Invite by email</option>
+            <option value="feedback">Request post-event feedback</option>
           </select>
         </label>
         {kind === "invite" ? (
@@ -71,8 +72,8 @@ export function EventMailForm({ desk, slug, tiers, enabled }: {
               <select name="audience" className="h-9 rounded-md border border-input bg-white px-3">
                 <option value="confirmed">All confirmed guests</option>
                 <option value="attended">Checked-in guests</option>
-                <option value="pending">Pending approval</option>
-                <option value="waitlisted">Waitlisted guests</option>
+                {kind !== "feedback" ? <option value="pending">Pending approval</option> : null}
+                {kind !== "feedback" ? <option value="waitlisted">Waitlisted guests</option> : null}
               </select>
             </label>
             <label className="grid gap-1 text-sm">Ticket type

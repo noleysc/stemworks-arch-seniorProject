@@ -104,13 +104,16 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
         id: job.registrationId, eventId: mail.eventId, tierId: mail.tierId ?? undefined,
         status: { in: mail.audience && mail.audience !== "confirmed" ? [mail.audience] : ["confirmed", "attended"] },
       },
-      select: { guest: { select: { email: true } } },
+      select: { manageToken: true, guest: { select: { email: true } } },
     }) : null;
     const to = registration?.guest.email ?? job.recipientEmail;
     if (!to) return null;
+    if (mail.kind === "feedback" && !registration?.manageToken) return null;
+    const url = mail.kind === "feedback" ? `${config.origin}/e/ticket/${registration?.manageToken}`
+      : `${config.origin}/e/${encodeURIComponent(mail.event.slug)}`;
     return { email: {
       senderName: EVENT_DESKS[desk].name, to: [to], subject: mail.subject,
-      text: `${mail.body}\n\n${mail.event.title}\n${config.origin}/e/${encodeURIComponent(mail.event.slug)}`,
+      text: `${mail.body}\n\n${mail.event.title}\n${url}`,
     } };
   }
   if (job.kind === "campaign_email") {

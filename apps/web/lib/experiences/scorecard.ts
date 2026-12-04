@@ -22,6 +22,8 @@ export type EventScorecard = {
   followUpQueued: number;
   followUpSent: number;
   consentAudits: number;
+  sources: { source: string; views: number; registrations: number }[];
+  feedback: { rating: number; text: string | null }[];
   tiers: { key: string; label: string; sold: number; remaining: number; revenueCents: number }[];
 };
 
@@ -33,6 +35,7 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
   const event = await prisma.experienceEvent.findUnique({
     where: { slug: lookup, ventureId: (await eventVenture(desk)).id },
     include: {
+      traffic: true,
       vendors: { orderBy: { sortOrder: "asc" } },
       tiers: { orderBy: { sortOrder: "asc" } },
       registrations: {
@@ -84,6 +87,18 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
       revenueCents,
     };
   });
+  const sources = new Map<string, { source: string; views: number; registrations: number }>();
+  for (const visit of event.traffic) {
+    const row = sources.get(visit.source) ?? { source: visit.source, views: 0, registrations: 0 };
+    row.views += visit.views;
+    sources.set(visit.source, row);
+  }
+  for (const registration of active) {
+    const source = registration.referralSource ?? "direct";
+    const row = sources.get(source) ?? { source, views: 0, registrations: 0 };
+    row.registrations += 1;
+    sources.set(source, row);
+  }
 
   return {
     eventId: event.id,
@@ -101,6 +116,8 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
     followUpQueued: crm.filter((row) => row.followUpStatus === "queued").length,
     followUpSent: crm.filter((row) => row.followUpStatus === "sent" || row.followUpStatus === "replied").length,
     consentAudits,
+    sources: Array.from(sources.values()).sort((a, b) => b.views - a.views || a.source.localeCompare(b.source)),
+    feedback: event.registrations.flatMap((row) => row.feedbackRating === null ? [] : [{ rating: row.feedbackRating, text: row.feedbackText }]),
     tiers,
   };
 }

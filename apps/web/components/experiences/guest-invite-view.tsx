@@ -18,10 +18,11 @@ type GuestInviteViewProps = {
   appearance: SpaAppearance;
   /** Owner draft preview disables checkout and shows a banner. */
   preview?: boolean;
+  referralSource?: string;
 };
 
 /** Shared Partiful-style guest invite surface used by `/e/{slug}` and owner preview. */
-export function GuestInviteView({ event, wall, appearance, preview = false }: GuestInviteViewProps) {
+export function GuestInviteView({ event, wall, appearance, preview = false, referralSource }: GuestInviteViewProps) {
   const priceSummary = ticketPriceSummary(
     event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : [event.ticketPriceCents],
   );
@@ -218,6 +219,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
 
         {checkoutEnabled ? (
           <RsvpForm
+            referralSource={referralSource}
             questions={event.registrationQuestions}
             smsRemindersEnabled={Boolean(emailConfig(event.desk) && smsConfig(event.desk))}
             slug={event.slug}

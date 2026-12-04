@@ -105,6 +105,27 @@ export async function EventScorecardPage({ desk, slug }: { desk: EventDesk; slug
             </div>
 
             <section className="rounded-3xl border border-slate-900/10 bg-white/90 p-5">
+              <h3 className="font-display text-2xl">Traffic and referrals</h3>
+              <p className="my-2 text-sm text-slate-600">Add <code>?utm_source=newsletter</code> to a guest link to track where registrations come from.</p>
+              {scorecard.sources.length ? <ul className="space-y-2 text-sm">
+                {scorecard.sources.map(({ source, views, registrations }) => (
+                  <li className="flex justify-between gap-3" key={source}>
+                    <span className="break-all">{source}</span><span>{views} views · {registrations} registrations</span>
+                  </li>
+                ))}
+              </ul> : <p className="text-sm text-slate-600">No visits recorded yet.</p>}
+            </section>
+
+            <section className="rounded-3xl border border-slate-900/10 bg-white/90 p-5">
+              <h3 className="font-display text-2xl">Post-event feedback</h3>
+              {scorecard.feedback.length ? <ul className="mt-3 space-y-2 text-sm">
+                {scorecard.feedback.map(({ rating, text }, index) => (
+                  <li key={index}><strong>{rating} / 5</strong>{text ? <p className="whitespace-pre-wrap break-words">{text}</p> : null}</li>
+                ))}
+              </ul> : <p className="mt-2 text-sm text-slate-600">No responses yet.</p>}
+            </section>
+
+            <section className="rounded-3xl border border-slate-900/10 bg-white/90 p-5">
               <h3 className="font-display text-2xl">Tier mix</h3>
               <ul className="mt-4 space-y-3">
                 {scorecard.tiers.map((row) => (
