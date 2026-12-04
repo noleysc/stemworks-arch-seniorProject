@@ -13,6 +13,8 @@ import { createOwnerEvent } from "@/lib/experiences/planner";
 import { reviewRegistration } from "@/lib/experiences/registration-review";
 import { submitRsvp } from "@/lib/experiences/rsvp";
 import { eventScorecard } from "@/lib/experiences/scorecard";
+import { queueEventMail } from "@/lib/experiences/event-mail";
+import { cancelGuestTicket, getGuestTicket } from "@/lib/experiences/guest-ticket";
 
 test("Jade and Pampered Soul keep the same email, ticket, payment, and staff operations isolated", async (t) => {
   const id = randomUUID();
@@ -86,4 +88,15 @@ test("Jade and Pampered Soul keep the same email, ticket, payment, and staff ope
   await refundEventTicket(jadeRsvp.registrationId, jade.ventureId, randomUUID(), 500, "");
   assert.equal((await getEventBySlug(jade.slug, "jade"))?.status, "open");
   assert.equal((await eventScorecard(jade.slug, "jade"))?.ticketsSold, 0);
+
+  assert.equal((await getGuestTicket(jadeRsvp.managePath.split("/").pop()!))?.status, "cancelled");
+  await cancelGuestTicket(pamperedRsvp.managePath.split("/").pop()!);
+  assert.equal((await getGuestTicket(pamperedRsvp.managePath.split("/").pop()!))?.status, "declined");
+  const invite = {
+    requestId: randomUUID(), kind: "invite" as const, subject: "Join us", body: "An invitation",
+    inviteEmails: `Name,Email\nGuest,${email}\nGuest,${email.toUpperCase()}`,
+  };
+  await assert.rejects(queueEventMail(jade.slug, pampered.ventureId, invite), /Publish the event/);
+  assert.deepEqual(await queueEventMail(jade.slug, jade.ventureId, invite), { queued: 1 });
+  assert.deepEqual(await queueEventMail(jade.slug, jade.ventureId, invite), { queued: 1 });
 });

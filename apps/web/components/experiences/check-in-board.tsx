@@ -31,14 +31,40 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
   const [search, setSearch] = useState("");
   const [tier, setTier] = useState("");
   const [checkInStatus, setCheckInStatus] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkPending, setBulkPending] = useState(false);
   const query = search.trim().toLowerCase();
   const visible = registrations.filter((row) => {
     if (query && ![row.guest.fullName, row.guest.email].some((value) => value.toLowerCase().includes(query))) return false;
     if (tier && tier !== (row.tierId ?? "unassigned")) return false;
     if (!checkInStatus) return true;
-    if (row.status === "attended" || row.status === "cancelled") return row.status === checkInStatus;
-    return checkInStatus === "not_checked_in";
+    if (checkInStatus === "not_checked_in") return occupiedStatuses.includes(row.status) && row.status !== "attended";
+    return row.status === checkInStatus;
   });
+  const selectedRows = visible.filter(({ id, status }) => selected.includes(id) && ["pending", "waitlisted"].includes(status));
+
+  async function reviewGuests(action: "approve" | "decline") {
+    if (!selectedRows.length || bulkPending) return;
+    setBulkPending(true);
+    setError(null);
+    const failures: string[] = [];
+    try {
+      for (const row of selectedRows) {
+        try {
+          await requestJson(eventApi(`registrations/${row.id}/review`, desk), {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+          }, "Unable to update this registration.");
+          setSelected((ids) => ids.filter((id) => id !== row.id));
+        } catch (failure) {
+          failures.push(`${row.guest.fullName}: ${requestErrorMessage(failure, "Unable to update this registration.")}`);
+        }
+      }
+      setError(failures.length ? failures.join(" ") : null);
+      router.refresh();
+    } finally {
+      setBulkPending(false);
+    }
+  }
 
   function downloadCsv() {
     const url = URL.createObjectURL(new Blob(["\uFEFF", guestListToCsv(visible)], { type: "text/csv;charset=utf-8" }));
@@ -94,6 +120,9 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
                 <option value="attended">Checked in</option>
                 <option value="not_checked_in">Not checked in</option>
                 <option value="cancelled">Cancelled</option>
+                <option value="pending">Pending approval</option>
+                <option value="waitlisted">Waitlisted</option>
+                <option value="declined">Declined</option>
               </select>
             </div>
             {canExport ? (
@@ -102,6 +131,13 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
               </Button>
             ) : null}
           </div>
+          {selectedRows.length ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white/80 p-3">
+              <span className="mr-2 text-sm">{selectedRows.length} selected</span>
+              <Button disabled={bulkPending || pendingId !== null} onClick={() => reviewGuests("approve")}>Approve selected</Button>
+              <Button variant="outline" disabled={bulkPending || pendingId !== null} onClick={() => reviewGuests("decline")}>Decline selected</Button>
+            </div>
+          ) : null}
           <p role="status" className="text-sm text-slate-600">{visible.length} of {registrations.length} registrations</p>
         </>
       )}
@@ -115,6 +151,13 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
               <li key={row.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{row.guest.fullName}</p>
+                  {canExport && ["pending", "waitlisted"].includes(row.status) ? (
+                    <label className="mt-1 inline-flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={selected.includes(row.id)} disabled={bulkPending}
+                        onChange={(event) => setSelected((ids) => event.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))} />
+                      Select for review
+                    </label>
+                  ) : null}
                   <p className="text-sm text-slate-600">
                     {row.guest.email} · {row.tierLabel ?? "ticket"} × {row.ticketQuantity} ·{" "}
                     {registrationStatusLabel(row.status)}
@@ -139,8 +182,8 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
                   <span className="text-sm text-slate-500">Checked in</span>
                 ) : canExport && ["pending", "waitlisted", "approving", "declining"].includes(row.status) ? (
                   <div className="flex gap-2">
-                    {row.status !== "declining" ? <Button disabled={pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button> : null}
-                    {row.status !== "approving" ? <Button variant="outline" disabled={pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button> : null}
+                    {row.status !== "declining" ? <Button disabled={bulkPending || pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button> : null}
+                    {row.status !== "approving" ? <Button variant="outline" disabled={bulkPending || pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button> : null}
                   </div>
                 ) : occupiedStatuses.includes(row.status) ? (
                   <button

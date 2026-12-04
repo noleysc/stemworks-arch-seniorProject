@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import { PublicError } from "@/lib/experiences/errors";
 
-const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Enter a valid sale date and time.").or(z.literal(""));
+const localDateTime = z.string().refine((value) => {
+  const parsed = new Date(`${value}:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) &&
+    Number.isFinite(+parsed) && parsed.toISOString().startsWith(value);
+}, "Enter a valid sale date and time.").or(z.literal(""));
 
 export const ticketAvailabilitySchema = z.object({
   salesStart: localDateTime.optional(),

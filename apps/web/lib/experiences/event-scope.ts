@@ -32,15 +32,19 @@ export function canUseEventDesk(state: ReturnType<typeof getDemoSession> | Retur
 
 export async function requireEventDesk(request: Request, owner = true) {
   const desk = deskFromRequest(request);
-  const read = (name: string) => {
-    const raw = request.headers.get("cookie")?.split(";").map((value) => value.trim())
-      .find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);
-    try { return raw ? decodeURIComponent(raw) : undefined; } catch { return undefined; }
-  };
-  const session = parseSessionCookie(read(SESSION_COOKIE) ?? read(ROLE_COOKIE));
+  const session = eventRequestSession(request);
   if (!canUseEventDesk(session, desk, owner)) throw new PublicError("Sign in to the correct event desk first.", 403);
   if (liveMessagingAuthRequired(desk) && !(await messagingIdentity(desk))?.operator) {
     throw new PublicError("Sign in with an authorized event staff account first.", 403);
   }
   return { desk, venture: await eventVenture(desk) };
+}
+
+export function eventRequestSession(request: Request) {
+  const read = (name: string) => {
+    const raw = request.headers.get("cookie")?.split(";").map((value) => value.trim())
+      .find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);
+    try { return raw ? decodeURIComponent(raw) : undefined; } catch { return undefined; }
+  };
+  return parseSessionCookie(read(SESSION_COOKIE) ?? read(ROLE_COOKIE));
 }

@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { eventVenture } from "@/lib/experiences/event-scope";
 import type { EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 
 const followUpKeys = FOLLOW_UP_STATUSES.map((item) => item.key) as [string, ...string[]];
 
@@ -84,7 +85,7 @@ export async function vendorGuestView(eventId: string, businessKey: string, acce
   if (!vendor) throw new PublicError("That business is not part of this event. Choose a participating business.");
 
   const registrations = await prisma.eventRegistration.findMany({
-    where: { eventId, status: { not: "cancelled" } },
+    where: { eventId, status: { in: occupiedStatuses } },
     include: {
       guest: true,
       consents: { where: { vendorId: vendor.id } },
