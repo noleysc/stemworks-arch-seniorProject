@@ -5,26 +5,44 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { registrationStatusLabel } from "@/lib/experiences/catalog";
+import { guestListToCsv, type GuestRegistration } from "@/lib/experiences/guest-list";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
-type GuestRow = {
-  id: string;
-  status: string;
-  partySize: number;
-  ticketQuantity?: number;
-  amountPaidCents?: number;
-  confirmationCode?: string | null;
-  tierLabel?: string | null;
-  checkedInAt: string | null;
-  guest: { fullName: string; email: string };
-  consents: { displayName: string; granted: boolean }[];
-};
+const selectClass = "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-export function CheckInBoard({ registrations }: { registrations: GuestRow[] }) {
+export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
+  eventSlug: string;
+  registrations: GuestRegistration[];
+  tiers: { id: string; label: string }[];
+  canExport: boolean;
+}) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [tier, setTier] = useState("");
+  const [checkInStatus, setCheckInStatus] = useState("");
+  const query = search.trim().toLowerCase();
+  const visible = registrations.filter((row) => {
+    if (query && ![row.guest.fullName, row.guest.email].some((value) => value.toLowerCase().includes(query))) return false;
+    if (tier && tier !== (row.tierId ?? "unassigned")) return false;
+    if (!checkInStatus) return true;
+    if (row.status === "attended" || row.status === "cancelled") return row.status === checkInStatus;
+    return checkInStatus === "not_checked_in";
+  });
+
+  function downloadCsv() {
+    const url = URL.createObjectURL(new Blob(["\uFEFF", guestListToCsv(visible)], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${eventSlug}-guests.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   async function checkIn(id: string) {
     setPendingId(id);
@@ -45,15 +63,50 @@ export function CheckInBoard({ registrations }: { registrations: GuestRow[] }) {
       {registrations.length === 0 ? (
         <p className="text-sm text-slate-600">No guests yet. Share the public RSVP link.</p>
       ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] lg:items-end">
+            <div className="grid gap-1.5">
+              <Label htmlFor="guest-search">Search guests</Label>
+              <Input id="guest-search" type="search" placeholder="Name or email" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="guest-tier">Ticket type</Label>
+              <select id="guest-tier" className={selectClass} value={tier} onChange={(event) => setTier(event.target.value)}>
+                <option value="">All ticket types</option>
+                {tiers.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                {registrations.some((row) => !row.tierId) ? <option value="unassigned">No ticket type</option> : null}
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="guest-check-in">Check-in status</Label>
+              <select id="guest-check-in" className={selectClass} value={checkInStatus} onChange={(event) => setCheckInStatus(event.target.value)}>
+                <option value="">All statuses</option>
+                <option value="attended">Checked in</option>
+                <option value="not_checked_in">Not checked in</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+            {canExport ? (
+              <Button type="button" variant="outline" disabled={!visible.length} onClick={downloadCsv}>
+                Export guest CSV
+              </Button>
+            ) : null}
+          </div>
+          <p role="status" className="text-sm text-slate-600">{visible.length} of {registrations.length} registrations</p>
+        </>
+      )}
+      {registrations.length > 0 && (visible.length === 0 ? (
+        <p className="text-sm text-slate-600">No guests match. Try a different search or filter.</p>
+      ) : (
         <ul className="divide-y divide-slate-200 rounded-3xl border border-slate-900/10 bg-white/90">
-          {registrations.map((row) => {
+          {visible.map((row) => {
             const opted = row.consents.filter((consent) => consent.granted).map((consent) => consent.displayName);
             return (
               <li key={row.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{row.guest.fullName}</p>
                   <p className="text-sm text-slate-600">
-                    {row.guest.email} · {row.tierLabel ?? "ticket"} × {row.ticketQuantity ?? row.partySize} ·{" "}
+                    {row.guest.email} · {row.tierLabel ?? "ticket"} × {row.ticketQuantity} ·{" "}
                     {registrationStatusLabel(row.status)}
                     {row.confirmationCode ? ` · ${row.confirmationCode}` : ""}
                   </p>
@@ -79,7 +132,7 @@ export function CheckInBoard({ registrations }: { registrations: GuestRow[] }) {
             );
           })}
         </ul>
-      )}
+      ))}
     </div>
   );
 }

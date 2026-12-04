@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
@@ -147,6 +148,67 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       },
     },
   });
+}
+
+export async function cloneOwnerEvent(slug: string) {
+  const venture = await ensurePamperedEvents();
+  const source = await prisma.experienceEvent.findUnique({
+    where: { slug, ventureId: venture.id },
+    select: {
+      title: true,
+      summary: true,
+      location: true,
+      startsOn: true,
+      endsOn: true,
+      startsAtLabel: true,
+      startsAt: true,
+      timeZone: true,
+      capacity: true,
+      ticketPriceCents: true,
+      disclosureText: true,
+      hostDisplayName: true,
+      coverTone: true,
+      vendors: { select: { businessKey: true, displayName: true, roleLabel: true, sortOrder: true } },
+      tiers: {
+        select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true },
+      },
+      itineraryItems: {
+        select: {
+          startsAtLabel: true, title: true, detail: true, placeLabel: true, emoji: true, serviceKey: true,
+          durationMinutes: true, menuPriceCents: true, category: true, sortOrder: true,
+        },
+      },
+    },
+  });
+  if (!source) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
+
+  const { title, vendors, tiers, itineraryItems, ...details } = source;
+  const copyTitle = `${title.slice(0, 153).trimEnd()} (copy)`;
+  // Use the source slug so even a long title has a recognizable copy URL.
+  const slugTitle = `${slug.slice(0, 55).replace(/-+$/, "")}-copy`;
+  for (let attempt = 0; ; attempt += 1) {
+    const copySlug = await uniqueSlug(slugTitle);
+    try {
+      return await prisma.experienceEvent.create({
+        data: {
+          ...details,
+          ventureId: venture.id,
+          title: copyTitle,
+          slug: copySlug,
+          status: "draft",
+          vendors: { create: vendors },
+          tiers: { create: tiers },
+          itineraryItems: { create: itineraryItems },
+        },
+        select: { slug: true },
+      });
+    } catch (error) {
+      if (
+        attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002"
+        || !Array.isArray(error.meta?.target) || !error.meta.target.includes("slug")
+      ) throw error;
+    }
+  }
 }
 
 export async function publishEvent(slug: string) {

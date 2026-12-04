@@ -36,10 +36,11 @@ function centsToDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
 }
 
-export function EventEditor({ event }: { event: ExperienceEventRecord }) {
+export function EventEditor({ event, canClone }: { event: ExperienceEventRecord; canClone: boolean }) {
   const router = useRouter();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   const [customTitle, setCustomTitle] = useState("");
   const [customTime, setCustomTime] = useState("");
   const [title, setTitle] = useState(event.title);
@@ -194,6 +195,23 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     }
   }
 
+  async function cloneEvent() {
+    const fallback = "We couldn’t clone that event. Please try again.";
+    setPendingKey("clone");
+    setCloneError(null);
+    try {
+      const { event: copy } = await requestJson<{ event: { slug: string } }>(
+        `/api/experiences/events/${event.slug}/clone`,
+        { method: "POST" },
+        fallback,
+      );
+      router.push(`/thepamperedsoul/${copy.slug}`);
+    } catch (err) {
+      setCloneError(requestErrorMessage(err, fallback));
+      setPendingKey(null);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap gap-3">
@@ -212,6 +230,12 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
             Open guest checkout
           </Link>
         ) : null}
+        {canClone ? (
+          <Button type="button" variant="outline" className="rounded-full" disabled={pendingKey !== null} onClick={cloneEvent}>
+            {pendingKey === "clone" ? "Cloning…" : "Clone as draft"}
+          </Button>
+        ) : null}
+        {cloneError ? <p role="alert" className="w-full text-sm text-red-700">{cloneError}</p> : null}
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">

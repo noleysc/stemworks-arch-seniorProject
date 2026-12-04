@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { EventEditor } from "@/components/experiences/event-editor";
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
+import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
 import { getEventBySlug } from "@/lib/experiences/events";
 
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function ExperienceEditorPage({ params }: { params: { slug: string } }) {
   const event = await getEventBySlug(params.slug);
   if (!event) notFound();
+  const { definition } = getDemoSession();
   const published = event.status === "open" || event.status === "full";
 
   return (
@@ -34,6 +36,7 @@ export default async function ExperienceEditorPage({ params }: { params: { slug:
       <EventEditor
         key={`${event.slug}-${event.status}-${event.title}-${event.tiers.map((t) => `${t.id}:${t.quantityAvailable}:${t.priceCents}`).join("|")}`}
         event={event}
+        canClone={definition.canEditInvites}
       />
     </div>
   );

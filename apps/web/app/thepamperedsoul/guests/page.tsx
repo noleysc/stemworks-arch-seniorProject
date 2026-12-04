@@ -57,7 +57,13 @@ export default async function GuestsPage({ searchParams }: { searchParams?: { ev
         )}
       </div>
       <EventSwitcher events={events} activeSlug={event.slug} basePath="/thepamperedsoul/guests" />
-      <CheckInBoard registrations={registrations} />
+      <CheckInBoard
+        key={event.id}
+        eventSlug={event.slug}
+        registrations={registrations}
+        tiers={event.tiers}
+        canExport={definition.canEditInvites}
+      />
     </div>
   );
 }

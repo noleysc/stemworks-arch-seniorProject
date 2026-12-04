@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 
+import { csvEscape } from "@/lib/csv";
 import { prisma } from "@/lib/db";
 import { businessToday } from "@/lib/dates";
 import {
@@ -980,12 +981,6 @@ function emptyToNull(value: string | undefined) {
   if (!value) return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
-}
-
-function csvEscape(value: string | number | null | undefined) {
-  const text = value == null ? "" : String(value);
-  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 function splitCsvLine(line: string) {

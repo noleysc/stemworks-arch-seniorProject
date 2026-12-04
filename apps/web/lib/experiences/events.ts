@@ -145,6 +145,7 @@ export async function listRegistrations(eventId: string) {
     notes: row.notes,
     checkedInAt: row.checkedInAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
+    tierId: row.tierId,
     tierLabel: row.tier?.label ?? null,
     guest: {
       id: row.guest.id,
