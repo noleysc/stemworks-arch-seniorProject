@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -10,20 +10,58 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { APPOINTMENT_TIME_OPTIONS } from "@/lib/experiences/appointment-times";
-import { formatDuration, formatMenuPrice, spaServicesByCategory } from "@/lib/experiences/spa-menu";
+import { bookableSpaServicesForDate, formatDuration, formatMenuPrice } from "@/lib/experiences/spa-menu";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
-export function StaffBookForm() {
+export function StaffBookForm({ providerNames = [] }: { providerNames?: string[] }) {
   const router = useRouter();
-  const bookable = useMemo(
-    () => spaServicesByCategory().flatMap((group) => group.services.filter((s) => s.menuPriceCents != null)),
-    [],
-  );
+  const [appointmentOn, setAppointmentOn] = useState("");
+  const bookable = useMemo(() => bookableSpaServicesForDate(appointmentOn || null), [appointmentOn]);
   const [serviceKey, setServiceKey] = useState(bookable[0]?.key ?? "");
+  const [therapistLabel, setTherapistLabel] = useState(providerNames[0] ?? "");
+  const [timeOptions, setTimeOptions] = useState<string[]>([...APPOINTMENT_TIME_OPTIONS]);
+  const [startsAtLabel, setStartsAtLabel] = useState<string>(APPOINTMENT_TIME_OPTIONS[2]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const selected = bookable.find((service) => service.key === serviceKey) ?? bookable[0];
+
+  useEffect(() => {
+    if (!bookable.some((service) => service.key === serviceKey) && bookable[0]) {
+      setServiceKey(bookable[0].key);
+    }
+  }, [bookable, serviceKey]);
+
+  useEffect(() => {
+    if (!appointmentOn) {
+      setTimeOptions([...APPOINTMENT_TIME_OPTIONS]);
+      return;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams({
+      on: appointmentOn,
+      therapist: therapistLabel,
+      serviceKey,
+    });
+    requestJson<{ times: string[] }>(
+      `/api/experiences/availability?${params.toString()}`,
+      { method: "GET" },
+      "We couldn’t load open times.",
+    )
+      .then((payload) => {
+        if (cancelled) return;
+        const next = payload.times.length ? payload.times : [...APPOINTMENT_TIME_OPTIONS];
+        setTimeOptions(next);
+        setStartsAtLabel((current) => (next.includes(current) ? current : next[0] ?? APPOINTMENT_TIME_OPTIONS[2]));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTimeOptions([...APPOINTMENT_TIME_OPTIONS]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appointmentOn, therapistLabel, serviceKey]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,7 +105,9 @@ export function StaffBookForm() {
     <form onSubmit={onSubmit} className="space-y-4 rounded-3xl border border-slate-900/10 bg-white/90 p-5">
       <div>
         <h2 className="font-display text-2xl text-slate-950">Book for a client</h2>
-        <p className="mt-1 text-sm text-slate-600">Staff desk booking with overlap checks.</p>
+        <p className="mt-1 text-sm text-slate-600">
+          Staff desk booking with per-therapist overlap and hours checks.
+        </p>
       </div>
 
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
@@ -92,7 +132,14 @@ export function StaffBookForm() {
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="staff-date">Date</Label>
-          <Input id="staff-date" name="appointmentOn" type="date" required />
+          <Input
+            id="staff-date"
+            name="appointmentOn"
+            type="date"
+            required
+            value={appointmentOn}
+            onChange={(event) => setAppointmentOn(event.target.value)}
+          />
         </div>
         <div>
           <Label htmlFor="staff-time">Time</Label>
@@ -100,10 +147,11 @@ export function StaffBookForm() {
             id="staff-time"
             name="startsAtLabel"
             required
-            defaultValue={APPOINTMENT_TIME_OPTIONS[2]}
+            value={startsAtLabel}
+            onChange={(event) => setStartsAtLabel(event.target.value)}
             className="mt-1 w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm"
           >
-            {APPOINTMENT_TIME_OPTIONS.map((time) => (
+            {timeOptions.map((time) => (
               <option key={time} value={time}>
                 {time}
               </option>
@@ -127,7 +175,24 @@ export function StaffBookForm() {
         </div>
         <div>
           <Label htmlFor="staff-therapist">Therapist</Label>
-          <Input id="staff-therapist" name="therapistLabel" placeholder="Optional" />
+          {providerNames.length > 0 ? (
+            <select
+              id="staff-therapist"
+              name="therapistLabel"
+              value={therapistLabel}
+              onChange={(event) => setTherapistLabel(event.target.value)}
+              className="mt-1 w-full rounded-2xl border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="">Unassigned</option>
+              {providerNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Input id="staff-therapist" name="therapistLabel" placeholder="Optional" />
+          )}
         </div>
         <div>
           <Label htmlFor="staff-prefs">Preferences</Label>

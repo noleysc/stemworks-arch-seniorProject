@@ -8,8 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { businessYearMonth } from "@/lib/dates";
-import { buildMonthGrid } from "@/lib/experiences/calendar";
-import type { CalendarItem } from "@/lib/experiences/calendar";
+import { buildMonthGrid, type CalendarItem } from "@/lib/experiences/calendar-shared";
 import { cn } from "@/lib/utils";
 import { RequestError, requestErrorMessage, requestJson } from "@/lib/http";
 

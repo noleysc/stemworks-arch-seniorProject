@@ -39,9 +39,27 @@ model Venture {
   events    ExperienceEvent[]
   crmContacts BusinessCrmContact[]
   appointments ServiceAppointment[]
+  spaProviders SpaProvider[]
 
   @@unique([tenantId, key])
   @@unique([tenantId, prefixCode])
+}
+
+/// Spa therapist / provider with weekly open hours (MassageBook-style schedule).
+model SpaProvider {
+  id        String   @id @default(cuid())
+  ventureId String
+  venture   Venture  @relation(fields: [ventureId], references: [id])
+  name      String
+  active    Boolean  @default(true)
+  /// JSON weekly hours: { "0": null | {"open":"9:00 AM","close":"6:00 PM"}, ... } where 0=Sun.
+  hoursJson String   @default("{}")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([ventureId, name])
+  @@index([ventureId, active, sortOrder])
 }
 
 model Property {

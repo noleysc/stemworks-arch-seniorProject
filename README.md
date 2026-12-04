@@ -76,7 +76,9 @@ Open **http://localhost:43123**
 | `/thepamperedsoul/events` | Ticketed invites |
 | `/thepamperedsoul/calendar` | Schedule |
 | `/thepamperedsoul/bookings` | Spa appointments (staff book, lifecycle, MassageBook import) |
+| `/thepamperedsoul/daysheet` | Day sheet by therapist |
 | `/thepamperedsoul/clients` | Spa client files and history |
+| `/book/manage` | Client reschedule/cancel with confirmation code |
 | `/book` | Client books one spa service |
 | `/book?loop=1` | Lobby/kiosk loop for continuous display |
 | `/e/{slug}` | Guest ticket checkout only |

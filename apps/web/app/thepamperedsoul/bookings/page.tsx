@@ -6,11 +6,15 @@ import { AppointmentBoard } from "@/components/experiences/appointment-board";
 import { MassageBookImportPanel } from "@/components/experiences/massagebook-import-panel";
 import { StaffBookForm } from "@/components/experiences/staff-book-form";
 import { listAppointments } from "@/lib/experiences/appointments";
+import { listProviders } from "@/lib/experiences/providers";
 
 export const dynamic = "force-dynamic";
 
 export default async function ServiceBookingsPage() {
-  const appointments = await listAppointments({ includeCancelled: true });
+  const [appointments, providers] = await Promise.all([
+    listAppointments({ includeCancelled: true }),
+    listProviders(),
+  ]);
 
   return (
     <div className="space-y-8">
@@ -22,6 +26,18 @@ export default async function ServiceBookingsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link
+            href="/thepamperedsoul/daysheet"
+            className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
+          >
+            Day sheet
+          </Link>
+          <Link
+            href="/thepamperedsoul/providers"
+            className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
+          >
+            Therapists
+          </Link>
           <Link
             href="/thepamperedsoul/clients"
             className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
@@ -45,7 +61,7 @@ export default async function ServiceBookingsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <StaffBookForm />
+        <StaffBookForm providerNames={providers.map((provider) => provider.name)} />
         <MassageBookImportPanel />
       </div>
 

@@ -241,4 +241,25 @@ export function formatMenuPrice(cents: number | null | undefined) {
   return formatTicketPrice(cents);
 }
 
+/** Business-date weekday (0=Sun … 6=Sat) for YYYY-MM-DD calendar dates. */
+export function weekdayIndexForMenuDate(appointmentOn: string): number | null {
+  const [year, month, day] = appointmentOn.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
+}
+
+/** Hide / reject Throwback Thursday on non-Thursday dates. */
+export function isSpaServiceAllowedOnDate(serviceKey: string, appointmentOn: string): boolean {
+  if (serviceKey !== "throwback-thursday") return true;
+  return weekdayIndexForMenuDate(appointmentOn) === 4;
+}
+
+export function bookableSpaServicesForDate(appointmentOn: string | null | undefined): SpaService[] {
+  return SPA_SERVICES.filter((service) => {
+    if (service.menuPriceCents == null) return false;
+    if (!appointmentOn) return true;
+    return isSpaServiceAllowedOnDate(service.key, appointmentOn);
+  });
+}
+
 export const THROUGHOUT_LABEL = "Throughout";
