@@ -29,6 +29,8 @@ Merged via PR #5 (and follow-ons on this branch):
 | Client self-serve manage (code link) | This branch |
 | Day sheet for a business date | This branch |
 | Throwback Thursday day rule | This branch |
+| Therapist roster + weekly hours | This branch |
+| Per-therapist overlap checks | This branch |
 
 **Out of scope this branch:** email/SMS confirmations and reminders (deferred).
 
@@ -39,7 +41,7 @@ Fill “owner” after Dec 1 notes; blank = still open.
 | Must close or explicitly defer | Owner | Notes |
 | --- | --- | --- |
 | Email/SMS confirmations & reminders | | Deferred — do not build in this pass |
-| Provider calendars / hours / rooms / buffers | | Therapist label only today |
+| Provider calendars / hours / rooms / buffers | | Roster + weekly hours shipped; rooms/buffers still open |
 | Staff-editable service menu | | Still `spa-menu.ts` |
 | Production auth + API permissions | | Demo session only |
 | Production Postgres + backup/restore rehearsal | | SQLite local; Supabase wired |
@@ -69,7 +71,8 @@ Owners: Nolan (acceptance), Ryan (UI), Henry (API/payments), Esmir (dashboard/sc
 3. Import template CSV → day sheet for that date → export CSV → scorecard collected/outstanding move.
 4. Dashboard `?tenant=pampered_soul` shows spa collected + unpaid attention.
 5. Throwback Thursday rejected on a non-Thursday date.
-6. Log defects; retest fixes same day.
+6. Therapists page: edit hours → staff book respects open times; two therapists can share a clock slot; same therapist cannot.
+7. Log defects; retest fixes same day.
 
 ## Dec 9 — go / no-go freeze
 

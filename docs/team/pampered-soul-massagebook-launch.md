@@ -71,8 +71,8 @@ Snapshot of what the Pampered Soul desk already covers in-repo. Use this as the 
 | Area | In Stemworks today | Likely gap vs MassageBook |
 | --- | --- | --- |
 | Spa services & pricing | Hardcoded live menu in `apps/web/lib/experiences/spa-menu.ts` | Staff-editable services, specials, and business rules |
-| Client booking | Public `/book` + staff book form; overlap checks; `/book/manage` by confirmation code | Stricter multi-provider availability |
-| Owner schedule | Bookings board; calendar; therapist label; **day sheet** | First-class provider calendars / rooms / buffers |
+| Client booking | Public `/book` + staff book form; per-therapist overlap; `/book/manage` by confirmation code | Public provider pick + live slot filter polish |
+| Owner schedule | Bookings board; calendar; day sheet; **therapist roster + weekly hours** | Rooms / buffers; richer provider calendars |
 | Clients / CRM | `/thepamperedsoul/clients` files + event CRM at `/thepamperedsoul/crm` | Merge tools; richer intake vs MassageBook |
 | Payments | Public `/book` charges full price; staff cash/card deposit·balance·refund; ticket Stripe/demo; spa cents on founder dashboard | Production merchant approval; Stripe Elements / PCI hardening |
 | Reports | Spa + event scorecard; appointments CSV export | PDF / richer MassageBook-style canned reports |

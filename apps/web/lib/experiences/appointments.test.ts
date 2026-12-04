@@ -130,19 +130,22 @@ test("staff can reschedule, collect payment, complete, and cancel spa appointmen
   await cleanupEmail(email);
 });
 
-test("booking rejects overlapping active appointments", async () => {
+test("booking rejects overlapping appointments for the same therapist", async () => {
   const emailA = "overlap-a@example.com";
   const emailB = "overlap-b@example.com";
+  const emailC = "overlap-c@example.com";
   await cleanupEmail(emailA);
   await cleanupEmail(emailB);
+  await cleanupEmail(emailC);
 
   await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-26",
+    appointmentOn: "2026-12-28",
     startsAtLabel: "1:00 PM",
     clientName: "First Client",
     clientEmail: emailA,
     clientPhone: "239-555-0500",
+    therapistLabel: "Tabatha",
     payLater: true,
   });
 
@@ -150,18 +153,33 @@ test("booking rejects overlapping active appointments", async () => {
     () =>
       bookServiceAppointment({
         serviceKey: "mini-20",
-        appointmentOn: "2026-12-26",
+        appointmentOn: "2026-12-28",
         startsAtLabel: "1:00 PM",
         clientName: "Second Client",
         clientEmail: emailB,
         clientPhone: "239-555-0501",
+        therapistLabel: "Tabatha",
         payLater: true,
       }),
     /overlaps/i,
   );
 
+  // Different therapist can take the same clock time.
+  const other = await bookServiceAppointment({
+    serviceKey: "mini-20",
+    appointmentOn: "2026-12-28",
+    startsAtLabel: "1:00 PM",
+    clientName: "Third Client",
+    clientEmail: emailC,
+    clientPhone: "239-555-0502",
+    therapistLabel: "Morgan",
+    payLater: true,
+  });
+  assert.equal(other.therapistLabel, "Morgan");
+
   await cleanupEmail(emailA);
   await cleanupEmail(emailB);
+  await cleanupEmail(emailC);
 });
 
 test("Throwback Thursday cannot be booked on a non-Thursday", async () => {

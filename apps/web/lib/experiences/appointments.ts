@@ -8,6 +8,7 @@ import {
   windowsOverlap,
 } from "@/lib/experiences/appointment-times";
 import { getSpaService, requireSpaService } from "@/lib/experiences/spa-menu";
+import { assertProviderHours } from "@/lib/experiences/providers";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
 import {
@@ -107,21 +108,35 @@ export const updateClientSchema = z.object({
   spaNotes: z.string().trim().max(4000).optional().nullable(),
 });
 
-export async function bookServiceAppointment(raw: z.input<typeof bookAppointmentSchema>) {
+export async function bookServiceAppointment(
+  raw: z.input<typeof bookAppointmentSchema>,
+  options?: { bypassProviderHours?: boolean; bypassOverlap?: boolean },
+) {
   const input = bookAppointmentSchema.parse(raw);
   const service = requireSpaService(input.serviceKey);
   if (service.menuPriceCents == null) {
     throw new PublicError("That service needs a quoted price — call the spa to book it.");
   }
   assertServiceAllowedOnDate(service.key, input.appointmentOn);
+  if (!options?.bypassProviderHours) {
+    await assertProviderHours({
+      therapistLabel: input.therapistLabel,
+      appointmentOn: input.appointmentOn,
+      startsAtLabel: input.startsAtLabel,
+      durationMinutes: service.durationMinutes,
+    });
+  }
 
   const venture = await ensurePamperedEvents();
-  await assertSlotAvailable({
-    ventureId: venture.id,
-    appointmentOn: input.appointmentOn,
-    startsAtLabel: input.startsAtLabel,
-    durationMinutes: service.durationMinutes,
-  });
+  if (!options?.bypassOverlap) {
+    await assertSlotAvailable({
+      ventureId: venture.id,
+      appointmentOn: input.appointmentOn,
+      startsAtLabel: input.startsAtLabel,
+      durationMinutes: service.durationMinutes,
+      therapistLabel: input.therapistLabel,
+    });
+  }
 
   const email = input.clientEmail.toLowerCase();
   const guest = await prisma.guestProfile.upsert({
@@ -290,12 +305,21 @@ export async function rescheduleAppointment(
     throw new PublicError("That service needs a quoted price — call the spa to book it.");
   }
   assertServiceAllowedOnDate(service.key, input.appointmentOn);
+  const nextTherapist =
+    input.therapistLabel === undefined ? existing.therapistLabel : emptyToNull(input.therapistLabel);
+  await assertProviderHours({
+    therapistLabel: nextTherapist,
+    appointmentOn: input.appointmentOn,
+    startsAtLabel: input.startsAtLabel,
+    durationMinutes: service.durationMinutes,
+  });
 
   await assertSlotAvailable({
     ventureId: venture.id,
     appointmentOn: input.appointmentOn,
     startsAtLabel: input.startsAtLabel,
     durationMinutes: service.durationMinutes,
+    therapistLabel: nextTherapist,
     excludeId: id,
   });
 
@@ -308,10 +332,7 @@ export async function rescheduleAppointment(
       serviceTitle: service.title,
       durationMinutes: service.durationMinutes,
       priceCents: service.menuPriceCents,
-      therapistLabel:
-        input.therapistLabel === undefined
-          ? existing.therapistLabel
-          : emptyToNull(input.therapistLabel),
+      therapistLabel: nextTherapist,
       status: existing.status === "no_show" ? "booked" : existing.status,
     },
   });
@@ -744,18 +765,22 @@ export async function importMassageBookCsv(csv: string) {
         continue;
       }
 
-      const appointment = await bookServiceAppointment({
-        serviceKey,
-        appointmentOn,
-        startsAtLabel,
-        clientName,
-        clientEmail,
-        clientPhone: clientPhone.length >= 7 ? clientPhone : "000-000-0000",
-        notes,
-        preferences,
-        therapistLabel,
-        payLater: true,
-      });
+      const appointment = await bookServiceAppointment(
+        {
+          serviceKey,
+          appointmentOn,
+          startsAtLabel,
+          clientName,
+          clientEmail,
+          clientPhone: clientPhone.length >= 7 ? clientPhone : "000-000-0000",
+          notes,
+          preferences,
+          therapistLabel,
+          payLater: true,
+        },
+        // Historical MassageBook rows may fall outside current hours or collide; import as-is.
+        { bypassProviderHours: true, bypassOverlap: true },
+      );
 
       const statusRaw = (col.status >= 0 ? cells[col.status] : "").trim().toLowerCase();
       const status = mapImportStatus(statusRaw);
@@ -806,11 +831,17 @@ function assertServiceAllowedOnDate(serviceKey: string, appointmentOn: string) {
   }
 }
 
+function therapistKey(label: string | null | undefined) {
+  const trimmed = label?.trim();
+  return trimmed ? trimmed.toLowerCase() : "unassigned";
+}
+
 async function assertSlotAvailable(input: {
   ventureId: string;
   appointmentOn: string;
   startsAtLabel: string;
   durationMinutes: number | null;
+  therapistLabel?: string | null;
   excludeId?: string;
 }) {
   const nextWindow = appointmentWindowMinutes(input.startsAtLabel, input.durationMinutes);
@@ -827,12 +858,16 @@ async function assertSlotAvailable(input: {
     },
   });
 
+  const nextTherapist = therapistKey(input.therapistLabel);
   for (const row of existing) {
+    if (therapistKey(row.therapistLabel) !== nextTherapist) continue;
     const window = appointmentWindowMinutes(row.startsAtLabel, row.durationMinutes);
     if (!window) continue;
     if (windowsOverlap(nextWindow, window)) {
       throw new PublicError(
-        `That time overlaps ${row.clientName}'s ${row.serviceTitle} at ${row.startsAtLabel}.`,
+        `That time overlaps ${row.clientName}'s ${row.serviceTitle} at ${row.startsAtLabel}${
+          row.therapistLabel ? ` with ${row.therapistLabel}` : ""
+        }.`,
       );
     }
   }
