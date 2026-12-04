@@ -29,6 +29,7 @@ const guestPageFields = {
   coverImageUrl: z.string().trim().max(500).regex(/^https:\/\/[^\s]+$/i, "Use an HTTPS cover image link.").or(z.literal("")).optional(),
   eventVisibility: z.enum(["public", "unlisted"]).optional(),
   confirmationMessage: z.string().trim().max(1200).optional(),
+  pageTheme: z.enum(["", "ink", "warm", "light"]).optional(),
 };
 
 const dollarToCents = (value: string | number) => {
@@ -163,6 +164,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>, de
       coverImageUrl: input.coverImageUrl || null,
       eventVisibility: input.eventVisibility,
       confirmationMessage: input.confirmationMessage || null,
+      pageTheme: input.pageTheme || null,
       vendors: {
         create: hostVendors.map((vendor, index) => ({
           businessKey: uniqueBusinessKey(vendor.displayName),
@@ -208,9 +210,10 @@ export async function cloneOwnerEvent(slug: string, desk?: EventDesk) {
       coverImageUrl: true,
       eventVisibility: true,
       confirmationMessage: true,
+      pageTheme: true,
       vendors: { select: { businessKey: true, displayName: true, roleLabel: true, sortOrder: true } },
       tiers: {
-        select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true, salesStart: true, salesEnd: true, requiresApproval: true },
+        select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true, salesStart: true, salesEnd: true, requiresApproval: true, unlockCode: true },
       },
       itineraryItems: {
         select: {
@@ -408,6 +411,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         salesStart: tier.salesStart ?? previous?.salesStart ?? undefined,
         salesEnd: tier.salesEnd ?? previous?.salesEnd ?? undefined,
         requiresApproval: tier.requiresApproval ?? previous?.requiresApproval,
+        unlockCode: tier.unlockCode ?? previous?.unlockCode ?? undefined,
       }),
     };
   });
@@ -437,6 +441,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         coverImageUrl: input.coverImageUrl === undefined ? undefined : input.coverImageUrl || null,
         eventVisibility: input.eventVisibility,
         confirmationMessage: input.confirmationMessage === undefined ? undefined : input.confirmationMessage || null,
+        pageTheme: input.pageTheme === undefined ? undefined : input.pageTheme || null,
         calendarRevision: calendarChanged ? { increment: 1 } : undefined,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },
@@ -476,6 +481,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
             salesStart: tier.salesStart,
             salesEnd: tier.salesEnd,
             requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode,
           },
         });
       } else {
@@ -492,6 +498,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
             salesStart: tier.salesStart,
             salesEnd: tier.salesEnd,
             requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode,
           },
         });
       }

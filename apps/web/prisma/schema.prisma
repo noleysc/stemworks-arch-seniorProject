@@ -417,6 +417,7 @@ model ExperienceEvent {
   waitlistEnabled  Boolean @default(false)
   promoCodes       String?
   coverImageUrl    String?
+  pageTheme        String?
   eventVisibility  String @default("unlisted")
   confirmationMessage String?
   createdAt        DateTime @default(now())
@@ -466,6 +467,7 @@ model TicketTier {
   salesStart       String?
   salesEnd         String?
   requiresApproval Boolean         @default(false)
+  unlockCode       String?
   registrations    EventRegistration[]
 
   @@unique([eventId, key])

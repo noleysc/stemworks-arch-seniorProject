@@ -41,6 +41,7 @@ export function RsvpForm({
   tiers,
   questions = [],
   referralSource,
+  unlockCode,
   smsRemindersEnabled = false,
 }: {
   slug: string;
@@ -49,6 +50,7 @@ export function RsvpForm({
   tiers: Tier[];
   questions?: RegistrationQuestion[];
   referralSource?: string;
+  unlockCode?: string;
   smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
@@ -119,6 +121,7 @@ export function RsvpForm({
         answers: Object.fromEntries(questions.map(({ id }) => [id, String(formData.get(id) ?? "")])),
         promoCode: String(formData.get("promoCode") ?? "").trim(),
         referralSource,
+        unlockCode,
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));
@@ -132,7 +135,7 @@ export function RsvpForm({
         try {
           const quote = await requestJson<{ totalCents: number }>(`/api/experiences/events/${slug}/quote`, {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode }),
+            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode, unlockCode }),
           }, fallback);
           checkoutTotal = quote.totalCents;
         } catch (failure) {

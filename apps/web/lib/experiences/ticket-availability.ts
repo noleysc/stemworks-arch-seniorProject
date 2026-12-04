@@ -12,6 +12,7 @@ export const ticketAvailabilitySchema = z.object({
   salesStart: localDateTime.optional(),
   salesEnd: localDateTime.optional(),
   requiresApproval: z.boolean().optional(),
+  unlockCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{0,32}$/, "Use letters, numbers, hyphens, or underscores in access codes.").optional(),
 });
 
 export const occupiedStatuses = ["registered", "confirmed", "attended", "no_show"];
@@ -23,7 +24,7 @@ export function ticketAvailability(input: z.input<typeof ticketAvailabilitySchem
   if (salesStart && salesEnd && salesStart >= salesEnd) {
     throw new PublicError("Ticket sales must end after they start.");
   }
-  return { salesStart, salesEnd, requiresApproval: input.requiresApproval ?? false };
+  return { salesStart, salesEnd, requiresApproval: input.requiresApproval ?? false, unlockCode: input.unlockCode || null };
 }
 
 export function saleStatus(tier: { salesStart: string | null; salesEnd: string | null }, timeZone: string, now = new Date()) {

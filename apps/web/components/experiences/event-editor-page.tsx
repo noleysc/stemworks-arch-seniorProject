@@ -21,9 +21,9 @@ export async function ExperienceEditorPage({ desk, slug }: { desk: EventDesk; sl
   const event = await getEventBySlug(slug, desk);
   if (!event) notFound();
   const owner = canUseEventDesk(session, desk, true);
-  const promos = owner
-    ? readPromos((await prisma.experienceEvent.findUniqueOrThrow({ where: { id: event.id }, select: { promoCodes: true } })).promoCodes)
-    : [];
+  const settings = owner ? await prisma.experienceEvent.findUniqueOrThrow({
+    where: { id: event.id }, select: { promoCodes: true, tiers: { select: { id: true, unlockCode: true } } },
+  }) : null;
   const published = event.status === "open" || event.status === "full";
   const canEmail = owner && (published || event.status === "completed");
   const recentMail = canEmail ? await prisma.eventMail.findMany({
@@ -51,7 +51,8 @@ export async function ExperienceEditorPage({ desk, slug }: { desk: EventDesk; sl
         key={`${event.slug}-${event.status}-${event.title}-${event.tiers.map((t) => `${t.id}:${t.quantityAvailable}:${t.priceCents}`).join("|")}`}
         event={event}
         canClone={owner}
-        promos={promos}
+        promos={readPromos(settings?.promoCodes ?? null)}
+        unlockCodes={Object.fromEntries(settings?.tiers.map(({ id, unlockCode }) => [id, unlockCode ?? ""]) ?? [])}
       /> : <Link className="underline" href={`${EVENT_DESKS[desk].base}/guests?event=${event.slug}`}>Open guest list</Link>}
       {canEmail ? (
         <section className="grid gap-5 rounded-3xl border border-slate-900/10 bg-white/80 p-5 lg:grid-cols-2">

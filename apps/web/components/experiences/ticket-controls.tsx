@@ -2,7 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 
-export type TicketControlsValue = { salesStart?: string | null; salesEnd?: string | null; requiresApproval?: boolean };
+export type TicketControlsValue = { salesStart?: string | null; salesEnd?: string | null; requiresApproval?: boolean; unlockCode?: string | null };
 
 export function TicketControls({ ticket, onChange }: {
   ticket: TicketControlsValue;
@@ -23,6 +23,9 @@ export function TicketControls({ ticket, onChange }: {
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={ticket.requiresApproval ?? false} onChange={(event) => onChange({ requiresApproval: event.target.checked })} />
         Require approval
+      </label>
+      <label className="grid gap-1">Access code (optional; hides this ticket type)
+        <Input value={ticket.unlockCode ?? ""} maxLength={32} onChange={(event) => onChange({ unlockCode: event.target.value })} />
       </label>
     </details>
   );

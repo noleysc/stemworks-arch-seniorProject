@@ -22,6 +22,7 @@ export type TicketTierRecord = {
   salesStart: string | null;
   salesEnd: string | null;
   requiresApproval: boolean;
+  hidden: boolean;
 };
 
 export type ItineraryBlock = {
@@ -59,6 +60,7 @@ export type ExperienceEventRecord = {
   registrationQuestions: RegistrationQuestion[];
   waitlistEnabled: boolean;
   coverImageUrl: string | null;
+  pageTheme: string | null;
   eventVisibility: string;
   confirmationMessage: string | null;
   registeredCount: number;
@@ -213,6 +215,7 @@ function toRecord(row: {
   registrationQuestions: string | null;
   waitlistEnabled: boolean;
   coverImageUrl: string | null;
+  pageTheme: string | null;
   eventVisibility: string;
   confirmationMessage: string | null;
   vendors: { id: string; businessKey: string; displayName: string; roleLabel: string; sortOrder: number }[];
@@ -228,6 +231,7 @@ function toRecord(row: {
     salesStart: string | null;
     salesEnd: string | null;
     requiresApproval: boolean;
+    unlockCode: string | null;
   }[];
   itineraryItems?: {
     id: string;
@@ -279,6 +283,7 @@ function toRecord(row: {
     registrationQuestions: readRegistrationQuestions(row.registrationQuestions),
     waitlistEnabled: row.waitlistEnabled,
     coverImageUrl: row.coverImageUrl,
+    pageTheme: row.pageTheme,
     eventVisibility: row.eventVisibility,
     confirmationMessage: row.confirmationMessage,
     registeredCount: active.length,
@@ -315,6 +320,7 @@ function toRecord(row: {
         salesStart: tier.salesStart,
         salesEnd: tier.salesEnd,
         requiresApproval: tier.requiresApproval,
+        hidden: Boolean(tier.unlockCode),
       };
     }),
   };

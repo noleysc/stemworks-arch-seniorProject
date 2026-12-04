@@ -2,9 +2,10 @@
 
 import { RsvpForm } from "@/components/experiences/rsvp-form";
 import Image from "next/image";
+import Markdown from "react-markdown";
 import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-theme";
 import { formatEventWhen, formatTimeZone } from "@/lib/dates";
-import type { SpaAppearance } from "@/lib/experiences/appearance-theme";
+import { isSurfaceStyle, type SpaAppearance } from "@/lib/experiences/appearance-theme";
 import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog";
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
@@ -19,20 +20,27 @@ type GuestInviteViewProps = {
   /** Owner draft preview disables checkout and shows a banner. */
   preview?: boolean;
   referralSource?: string;
+  unlockCode?: string;
+  showUnlock?: boolean;
+  invalidUnlock?: boolean;
 };
 
 /** Shared Partiful-style guest invite surface used by `/e/{slug}` and owner preview. */
-export function GuestInviteView({ event, wall, appearance, preview = false, referralSource }: GuestInviteViewProps) {
+export function GuestInviteView({
+  event, wall, appearance, preview = false, referralSource, unlockCode, showUnlock, invalidUnlock,
+}: GuestInviteViewProps) {
   const priceSummary = ticketPriceSummary(
-    event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : [event.ticketPriceCents],
+    event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : showUnlock ? [] : [event.ticketPriceCents],
   );
   const treatments = event.itinerary.filter((item) => item.serviceKey);
   const checkoutEnabled = !preview && (event.status === "open" || event.status === "full");
   const hostName = event.hostDisplayName || appearance.brandName;
+  const theme = event.pageTheme && isSurfaceStyle(event.pageTheme)
+    ? { ...appearance, inviteSurface: event.pageTheme } : appearance;
 
   return (
     <SpaGuestTheme
-      appearance={appearance}
+      appearance={theme}
       surface="invite"
       className={
         preview
@@ -73,9 +81,9 @@ export function GuestInviteView({ event, wall, appearance, preview = false, refe
             >
               {event.title}
             </h1>
-            <p className="max-w-lg text-base leading-7" style={{ color: "var(--ps-muted)" }}>
-              {event.summary}
-            </p>
+            <div className="max-w-lg space-y-3 break-words text-base leading-7 [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6" style={{ color: "var(--ps-muted)" }}>
+              <Markdown skipHtml disallowedElements={["img"]}>{event.summary}</Markdown>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-3 text-sm" style={{ color: "var(--ps-fg)" }}>
@@ -85,9 +93,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false, refe
               {event.startsAtLabel && event.timeZone ? ` (${formatTimeZone(event.timeZone)})` : ""}
             </Meta>
             <Meta>{event.location}</Meta>
-            <Meta>
-              {event.goingCount} going · {priceSummary}
-            </Meta>
+              <Meta>{event.goingCount} going{event.tiers.length || !showUnlock ? ` · ${priceSummary}` : ""}</Meta>
           </div>
 
           {treatments.length > 0 ? (
@@ -217,8 +223,21 @@ export function GuestInviteView({ event, wall, appearance, preview = false, refe
           ) : null}
         </section>
 
-        {checkoutEnabled ? (
+        <div className="space-y-4">
+          {checkoutEnabled && showUnlock ? (
+            <form method="get" className="space-y-2 rounded-2xl bg-white p-4 text-sm text-slate-950">
+              {referralSource && referralSource !== "direct" ? <input type="hidden" name="utm_source" value={referralSource} /> : null}
+              <label className="flex flex-wrap items-center gap-2">
+                Ticket access code
+                <input name="unlock" maxLength={32} required className="rounded border px-2 py-1" />
+              </label>
+              <button className="underline">Unlock tickets</button>
+              {invalidUnlock ? <p role="alert" className="text-red-700">That code didn’t unlock a ticket.</p> : null}
+            </form>
+          ) : null}
+          {checkoutEnabled && event.tiers.some((tier) => tier.isActive) ? (
           <RsvpForm
+            unlockCode={unlockCode}
             referralSource={referralSource}
             questions={event.registrationQuestions}
             smsRemindersEnabled={Boolean(emailConfig(event.desk) && smsConfig(event.desk))}
@@ -271,7 +290,8 @@ export function GuestInviteView({ event, wall, appearance, preview = false, refe
               ))}
             </ul>
           </aside>
-        )}
+         )}
+        </div>
       </div>
     </SpaGuestTheme>
   );

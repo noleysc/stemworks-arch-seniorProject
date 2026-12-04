@@ -43,7 +43,9 @@ function centsToDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
 }
 
-export function EventEditor({ event, canClone, promos }: { event: ExperienceEventRecord; canClone: boolean; promos: EventPromo[] }) {
+export function EventEditor({ event, canClone, promos, unlockCodes }: {
+  event: ExperienceEventRecord; canClone: boolean; promos: EventPromo[]; unlockCodes: Record<string, string>;
+}) {
   const router = useRouter();
   const config = EVENT_DESKS[event.desk];
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -66,6 +68,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
   const [guestPage, setGuestPage] = useState({
     timeZone: event.timeZone ?? EVENT_TIME_ZONE, coverImageUrl: event.coverImageUrl ?? "",
     eventVisibility: event.eventVisibility, confirmationMessage: event.confirmationMessage ?? "",
+    pageTheme: event.pageTheme ?? "",
   });
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
@@ -79,6 +82,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
       salesStart: tier.salesStart,
       salesEnd: tier.salesEnd,
       requiresApproval: tier.requiresApproval,
+      unlockCode: unlockCodes[tier.id],
     })),
   );
 
@@ -173,6 +177,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
             salesStart: tier.salesStart ?? undefined,
             salesEnd: tier.salesEnd ?? undefined,
             requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode ?? undefined,
           })),
         }),
       }, "We couldn’t save your event changes. Please try again.");
@@ -285,6 +290,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
                 disabled={cancelled}
               />
             </Field>
+            <p className="text-xs text-slate-600">Use Markdown for links, bold text, and lists.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Date" htmlFor="edit-date">
                 <Input

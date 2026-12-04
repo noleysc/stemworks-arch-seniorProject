@@ -77,6 +77,7 @@ async function purchaseTickets(
       salesStart: string | null;
       salesEnd: string | null;
       requiresApproval: boolean;
+      unlockCode: string | null;
     }[];
     registrations: { id: string; ticketQuantity: number; tierId: string | null }[];
   },
@@ -93,7 +94,7 @@ async function purchaseTickets(
   });
 
   const tier = event.tiers.find((item) => item.key === input.tierKey && item.isActive);
-  if (!tier) throw new PublicError("That ticket type is no longer available. Choose another ticket type.", 409);
+  if (!tier || (tier.unlockCode && tier.unlockCode !== input.unlockCode)) throw new PublicError("That ticket type is no longer available. Choose another ticket type.", 409);
   const amountDueCents = ticketTotal(tier.priceCents * input.ticketQuantity, event.promoCodes, input.promoCode);
   if (input.expectedTotalCents !== undefined && input.expectedTotalCents !== amountDueCents) {
     throw new PublicError("The ticket price changed. Review your total before trying again.", 409);

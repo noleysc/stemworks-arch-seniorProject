@@ -3,8 +3,9 @@
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
+import { SURFACE_STYLES } from "@/lib/experiences/appearance-theme";
 
-type Settings = { timeZone: string; coverImageUrl: string; eventVisibility: string; confirmationMessage: string };
+type Settings = { timeZone: string; coverImageUrl: string; eventVisibility: string; confirmationMessage: string; pageTheme: string };
 
 export function EventPageSettings({ value, onChange, disabled }: {
   value: Settings; onChange: (value: Settings) => void; disabled?: boolean;
@@ -29,6 +30,13 @@ export function EventPageSettings({ value, onChange, disabled }: {
       </div>
       <label className="grid gap-1 text-sm">Cover image URL (optional)
         <Input type="url" value={value.coverImageUrl} maxLength={500} onChange={(event) => onChange({ ...value, coverImageUrl: event.target.value })} />
+      </label>
+      <label className="grid gap-1 text-sm">Page theme
+        <select value={value.pageTheme} onChange={(event) => onChange({ ...value, pageTheme: event.target.value })}
+          className="h-9 rounded-md border border-input bg-background px-3">
+          <option value="">Use the desk’s theme</option>
+          {SURFACE_STYLES.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
       </label>
       <label className="grid gap-1 text-sm">Extra text for the ticket email (optional)
         <Textarea value={value.confirmationMessage} rows={3} maxLength={1200} onChange={(event) => onChange({ ...value, confirmationMessage: event.target.value })} />

@@ -73,7 +73,9 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
   ]);
   const [vendors, setVendors] = useState<DraftVendor[]>([]);
   const [registrationQuestions, setRegistrationQuestions] = useState<RegistrationQuestion[]>([]);
-  const [guestPage, setGuestPage] = useState({ timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "" });
+  const [guestPage, setGuestPage] = useState({
+    timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "", pageTheme: "",
+  });
 
   const selectedKeys = useMemo(
     () => itinerary.map((item) => item.serviceKey).filter((key): key is string => Boolean(key)),
@@ -155,6 +157,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
             salesStart: tier.salesStart ?? undefined,
             salesEnd: tier.salesEnd ?? undefined,
             requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode ?? undefined,
           })),
           vendors: vendors
             .filter((vendor) => vendor.displayName.trim())
@@ -192,6 +195,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
               placeholder="A ticketed evening at The Pampered Soul."
             />
           </Field>
+          <p className="text-xs text-slate-600">Use Markdown for links, bold text, and lists.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Date" htmlFor="startsOn">
               <Input id="startsOn" name="startsOn" type="date" required />
