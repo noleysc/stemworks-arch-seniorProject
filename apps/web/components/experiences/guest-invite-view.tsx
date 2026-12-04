@@ -2,11 +2,12 @@
 
 import { RsvpForm } from "@/components/experiences/rsvp-form";
 import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-theme";
-import { formatEventWhen } from "@/lib/dates";
+import { formatEventWhen, formatTimeZone } from "@/lib/dates";
 import type { SpaAppearance } from "@/lib/experiences/appearance-theme";
 import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog";
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
+import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
 
 type GuestInviteViewProps = {
   event: ExperienceEventRecord;
@@ -71,7 +72,10 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
           </div>
 
           <div className="flex flex-wrap gap-3 text-sm" style={{ color: "var(--ps-fg)" }}>
-            <Meta>{formatEventWhen(event.startsOn, event.startsAtLabel)}</Meta>
+            <Meta>
+              {formatEventWhen(event.startsOn, event.startsAtLabel)}
+              {event.startsAtLabel && event.timeZone ? ` (${formatTimeZone(event.timeZone)})` : ""}
+            </Meta>
             <Meta>{event.location}</Meta>
             <Meta>
               {event.goingCount} going · {priceSummary}
@@ -207,6 +211,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
 
         {checkoutEnabled ? (
           <RsvpForm
+            smsRemindersEnabled={Boolean(emailConfig() && smsConfig())}
             slug={event.slug}
             disclosureText={event.disclosureText}
             vendors={event.vendors.map((vendor) => ({

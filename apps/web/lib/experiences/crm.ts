@@ -76,7 +76,7 @@ export async function updateFollowUp(id: string, raw: z.infer<typeof followUpInp
  * Vendor-scoped guest visibility for an event.
  * Operational presence for everyone registered; contact channels only when opted in.
  */
-export async function vendorGuestView(eventId: string, businessKey: string) {
+export async function vendorGuestView(eventId: string, businessKey: string, access?: { includeEmail: boolean }) {
   const vendor = await prisma.eventVendor.findFirst({
     where: { eventId, businessKey },
   });
@@ -100,8 +100,8 @@ export async function vendorGuestView(eventId: string, businessKey: string) {
       partySize: row.partySize,
       checkedInAt: row.checkedInAt?.toISOString() ?? null,
       guestName: row.guest.fullName,
-      email: optedIn ? row.guest.email : null,
-      phone: optedIn ? row.guest.phone : null,
+      email: optedIn && access?.includeEmail !== false ? row.guest.email : null,
+      phone: optedIn && !access ? row.guest.phone : null,
       marketingOptIn: optedIn,
     };
   });

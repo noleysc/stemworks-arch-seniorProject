@@ -1,10 +1,12 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { CrmBoard } from "@/components/experiences/crm-board";
 import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { listCrmContacts } from "@/lib/experiences/crm";
+import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,7 @@ export default async function ExperiencesCrmPage({
 }: {
   searchParams?: { business?: string };
 }) {
+  if (liveMessagingAuthRequired() && !(await messagingIdentity())?.operator) redirect("/vendor/marketing");
   const business = searchParams?.business?.trim() || "";
   const allContacts = await listCrmContacts();
   const names = new Map(allContacts.map((contact) => [contact.businessKey, contact.businessName]));
@@ -27,6 +30,7 @@ export default async function ExperiencesCrmPage({
     <div className="space-y-6">
       <div className="max-w-2xl">
         <h1 className="font-display text-4xl text-slate-950">Private business CRM</h1>
+        <Link href="/vendor/marketing" className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Send Pampered Soul marketing email</Link>
         <p className="mt-3 text-sm leading-6 text-slate-700">
           Contacts appear here only after a guest opts in to hear from that business when they register.
         </p>

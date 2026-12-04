@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/experiences/api-error";
+import { requireEventOperator } from "@/lib/experiences/messaging-auth";
 
 import { revokeVendorConsent } from "@/lib/experiences/rsvp";
 
@@ -15,6 +16,7 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   try {
+    await requireEventOperator();
     const body = schema.parse(await request.json());
     const result = await revokeVendorConsent(body);
     return NextResponse.json(result);

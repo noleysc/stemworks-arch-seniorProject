@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/experiences/api-error";
 import { PublicError } from "@/lib/experiences/errors";
+import { requireEventOperator } from "@/lib/experiences/messaging-auth";
 
 import { getEventBySlug } from "@/lib/experiences/events";
 import { updateOwnerEvent } from "@/lib/experiences/planner";
@@ -21,6 +22,7 @@ export async function GET(_request: Request, context: { params: { slug: string }
 
 export async function PATCH(request: Request, context: { params: { slug: string } }) {
   try {
+    await requireEventOperator();
     const body = await request.json();
     await updateOwnerEvent(context.params.slug, body);
     const event = await getEventBySlug(context.params.slug);

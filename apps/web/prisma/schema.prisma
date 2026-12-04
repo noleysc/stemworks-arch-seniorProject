@@ -400,6 +400,8 @@ model ExperienceEvent {
   startsOn         String
   endsOn           String?
   startsAtLabel    String?
+  startsAt         DateTime?
+  timeZone         String?
   capacity         Int
   ticketPriceCents Int      @default(0)
   status           String   @default("draft")
@@ -414,6 +416,7 @@ model ExperienceEvent {
   registrations    EventRegistration[]
 
   @@index([ventureId, startsOn])
+  @@index([startsAt])
 }
 
 model EventItineraryItem {
@@ -493,6 +496,10 @@ model EventRegistration {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   consents         VendorConsent[]
+  smsReminderPhone String?
+  smsReminderConsentAt DateTime?
+  smsReminderDisclosure String?
+  messages         OutboundMessage[]
 
   @@unique([eventId, guestId])
   @@unique([confirmationCode])
@@ -553,4 +560,42 @@ model ConsentAudit {
 
   @@index([guestId, createdAt])
   @@index([businessKey, createdAt])
+}
+
+model MarketingCampaign {
+  id          String   @id
+  ventureId   String
+  businessKey String
+  senderName  String
+  replyTo     String
+  gmailFrom   String?
+  mailingAddress String
+  subject     String
+  body        String
+  createdAt   DateTime @default(now())
+  messages    OutboundMessage[]
+
+  @@index([ventureId, businessKey, createdAt])
+}
+
+model OutboundMessage {
+  id             String             @id @default(cuid())
+  dedupeKey      String             @unique
+  kind           String
+  registrationId String?
+  registration   EventRegistration? @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  campaignId     String?
+  campaign       MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId      String?
+  status         String             @default("queued")
+  attempts       Int                @default(0)
+  nextAttemptAt  DateTime           @default(now())
+  payloadHash    String?
+  providerId     String?
+  lastError      String?
+  createdAt      DateTime           @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([registrationId, kind])
+  @@index([campaignId])
 }

@@ -24,14 +24,14 @@ export const FOLLOW_UP_STATUSES = [
 ] as const;
 
 export const DEFAULT_HOST_NAME = "The Pampered Soul";
+export const PAMPERED_SOUL_BUSINESS_KEY = "the_pampered_soul";
 
 export const DEFAULT_EVENT_LOCATION = "16313 S Tamiami Trail, Fort Myers, FL 33908";
 
 /** Consent copy shown at checkout. Names the host the guest sees on the invite. */
 export function disclosureFor(hostName: string) {
-  return `Buying a ticket shares your details with ${hostName.trim() || DEFAULT_HOST_NAME} for this event. Checking a box below grants that business marketing consent (email and SMS). Leave boxes unchecked if you only want event updates. A ticket is not marketing consent — one ticket does not consent for every vendor.`;
+  return `Buying a ticket shares your details with ${hostName.trim() || DEFAULT_HOST_NAME} for this event. Checking a box below lets that business send you marketing emails. Leave boxes unchecked if you only want event updates. A ticket is not marketing consent — one ticket does not consent for every vendor.`;
 }
-
 
 export function eventStatusLabel(status: string) {
   return EVENT_STATUSES.find((item) => item.key === status)?.label ?? status;

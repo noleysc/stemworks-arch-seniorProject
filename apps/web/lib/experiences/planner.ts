@@ -13,6 +13,7 @@ import {
 import { itineraryDraftSchema, resolveItineraryDraft } from "@/lib/experiences/itinerary-draft";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
+import { EVENT_TIME_ZONE, resolveEventStart } from "@/lib/experiences/event-time";
 
 const dollarToCents = (value: string | number) => {
   const n = typeof value === "number" ? value : Number(String(value).replace(/[^0-9.]/g, ""));
@@ -42,6 +43,7 @@ export const ownerEventSchema = z.object({
   location: z.string().trim().min(1, "Location is required.").max(200).default(DEFAULT_EVENT_LOCATION),
   startsOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date."),
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
+  timeZone: z.string().trim().max(80).default(EVENT_TIME_ZONE),
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120).default(DEFAULT_HOST_NAME),
   publish: z.boolean().default(false),
@@ -80,6 +82,7 @@ export async function uniqueSlug(title: string) {
 
 export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
   const input = ownerEventSchema.parse(raw);
+  const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, input.timeZone);
   const venture = await ensurePamperedEvents();
   const slug = await uniqueSlug(input.title);
   const tiers = input.tiers.map((tier, index) => ({
@@ -119,6 +122,8 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       startsOn: input.startsOn,
       endsOn: input.startsOn,
       startsAtLabel: input.startsAtLabel,
+      startsAt,
+      timeZone: input.timeZone,
       capacity: input.capacity,
       ticketPriceCents,
       status: input.publish ? "open" : "draft",
@@ -186,6 +191,7 @@ export const updateOwnerEventSchema = z.object({
   location: z.string().trim().min(1, "Location is required.").max(200),
   startsOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date."),
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
+  timeZone: z.string().trim().max(80).optional(),
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120),
   tiers: z
@@ -213,6 +219,8 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
   if (event.status === "cancelled") throw new PublicError("Cancelled events cannot be edited.");
+  const timeZone = input.timeZone ?? event.timeZone ?? EVENT_TIME_ZONE;
+  const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, timeZone);
 
   const soldByTier = new Map<string, number>();
   for (const registration of event.registrations) {
@@ -283,11 +291,20 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         startsOn: input.startsOn,
         endsOn: input.startsOn,
         startsAtLabel: input.startsAtLabel,
+        startsAt,
+        timeZone,
         capacity: input.capacity,
         hostDisplayName: input.hostDisplayName,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },
     });
+
+    if (event.startsAt?.getTime() !== startsAt.getTime()) {
+      await tx.outboundMessage.updateMany({
+        where: { registration: { eventId: event.id }, status: "queued", attempts: 0 },
+        data: { nextAttemptAt: new Date() },
+      });
+    }
 
     if (removeIds.length > 0) {
       await tx.ticketTier.deleteMany({ where: { id: { in: removeIds }, eventId: event.id } });

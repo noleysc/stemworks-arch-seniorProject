@@ -1,0 +1,206 @@
+import { createHash } from "node:crypto";
+import type { OutboundMessage } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { ensurePamperedEvents } from "@/lib/tenancy";
+import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
+import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
+import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
+
+type Config = ReturnType<typeof requireEmailConfig>;
+const EVENT_STATUSES = ["open", "full"];
+const MAX_ATTEMPTS = 4;
+const PROVIDER_WINDOW = 23 * 60 * 60 * 1000;
+const providerTimeout = () => AbortSignal.timeout(5_000);
+
+export function reminderTiming(startsAt: Date, registeredAt: Date) {
+  const due = new Date(+startsAt - REMINDER_LEAD_MS);
+  return registeredAt > due ? { kind: "confirmation_email", due: registeredAt } : { kind: "reminder_email", due };
+}
+
+async function discover(ventureId: string, now: Date, smsEnabled: boolean) {
+  const eligible = {
+    status: "confirmed",
+    event: { ventureId, status: { in: EVENT_STATUSES }, startsAt: { gt: now, lte: new Date(+now + REMINDER_LEAD_MS) } },
+  };
+  const registrations = await prisma.eventRegistration.findMany({
+    where: { ...eligible, messages: { none: { kind: { in: ["reminder_email", "confirmation_email"] } } } },
+    include: { event: true }, orderBy: { id: "asc" }, take: 150,
+  });
+  const create = (registrationId: string, kind: string, nextAttemptAt: Date) => prisma.outboundMessage.upsert({
+    where: { dedupeKey: `${kind === "reminder_sms" ? "sms" : "email"}:${registrationId}` },
+    create: { dedupeKey: `${kind === "reminder_sms" ? "sms" : "email"}:${registrationId}`, registrationId, kind, nextAttemptAt },
+    update: {},
+  });
+  for (const row of registrations) {
+    const timing = reminderTiming(row.event.startsAt!, row.createdAt);
+    await create(row.id, timing.kind, timing.due);
+  }
+  if (!smsEnabled) return;
+  const sms = await prisma.eventRegistration.findMany({
+    where: { ...eligible, smsReminderPhone: { not: null }, messages: { none: { kind: "reminder_sms" } } },
+    include: { event: true }, orderBy: { id: "asc" }, take: 150,
+  });
+  for (const row of sms) {
+    // Late signups receive their event details in the confirmation email only.
+    const timing = reminderTiming(row.event.startsAt!, row.createdAt);
+    if (timing.kind === "reminder_email") await create(row.id, "reminder_sms", timing.due);
+    else await prisma.outboundMessage.upsert({
+      where: { dedupeKey: `sms:${row.id}` },
+      create: { dedupeKey: `sms:${row.id}`, registrationId: row.id, kind: "reminder_sms", status: "skipped" }, update: {},
+    });
+  }
+}
+
+function fromAddress(display: string, address: string) {
+  return `${display.replace(/[\r\n<>\"]/g, " ").trim()} <${address}>`;
+}
+
+export function marketingAudience(ventureId: string, businessKey: string) {
+  return {
+    ventureId, businessKey, status: "active", email: { not: null },
+    guest: { consents: { some: {
+      granted: true, revokedAt: null, channelScope: { in: ["email", "marketing"] },
+      vendor: { businessKey, event: { ventureId } },
+    } } },
+  };
+}
+
+async function render(job: OutboundMessage, config: Config, ventureId: string, now: Date) {
+  if (job.kind === "campaign_email") {
+    const campaign = job.campaignId && await prisma.marketingCampaign.findUnique({ where: { id: job.campaignId } });
+    if (!campaign || campaign.ventureId !== ventureId || !job.contactId) return null;
+    const contact = await prisma.businessCrmContact.findFirst({
+      where: { id: job.contactId, ...marketingAudience(ventureId, campaign.businessKey) },
+    });
+    if (!contact?.email) return null;
+    if (campaign.gmailFrom !== (config.provider === "gmail" ? config.from : null)) {
+      return { error: "campaign_sender_changed" };
+    }
+    const token = unsubscribeToken(contact.id, config.unsubscribeSecret);
+    return { email: {
+      senderName: campaignDisplayName(campaign.senderName), to: [contact.email], replyTo: campaign.replyTo,
+      subject: campaign.subject,
+      text: `${campaign.body}\n\n${campaign.senderName}\n${campaign.mailingAddress}\nUnsubscribe: ${config.origin}/unsubscribe/marketing/${token}`,
+      headers: { "List-Unsubscribe": `<${config.origin}/api/experiences/messaging/unsubscribe/${token}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    } };
+  }
+  if (!job.registrationId) return null;
+  const row = await prisma.eventRegistration.findUnique({
+    where: { id: job.registrationId }, include: { event: true, guest: true },
+  });
+  if (!row || row.status !== "confirmed" || row.event.ventureId !== ventureId) return null;
+  const { event } = row;
+  if (!event.startsAt || !event.timeZone || +event.startsAt <= +now || event.status === "cancelled") return null;
+  if (!EVENT_STATUSES.includes(event.status)) return { defer: new Date(Math.min(+event.startsAt, +now + 15 * 60_000)) };
+  const timing = reminderTiming(event.startsAt, row.createdAt);
+  if (job.kind === "reminder_sms" && timing.kind !== "reminder_email") return null;
+  if (+timing.due > +now) return { defer: timing.due };
+  const when = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "full", timeStyle: "short", timeZone: event.timeZone,
+  }).format(event.startsAt);
+  const link = `${config.origin}/e/${encodeURIComponent(event.slug)}`;
+  const details = `${event.title}\n${when} (${event.timeZone})\n${event.location}\n${link}`;
+  if (job.kind === "reminder_sms") {
+    if (!row.smsReminderPhone || !row.smsReminderConsentAt) return null;
+    if (!smsConfig()) return { defer: new Date(+now + 60_000) };
+    return { sms: { to: row.smsReminderPhone, text: `The Pampered Soul event reminder:\n${details}\nReply STOP to opt out.` } };
+  }
+  if (!row.guest.email) return null;
+  const confirmation = timing.kind === "confirmation_email";
+  return { email: {
+    senderName: "The Pampered Soul", to: [row.guest.email],
+    subject: `${confirmation ? "Tickets confirmed" : "Event reminder"}: ${event.title.replace(/[\r\n]/g, " ")}`,
+    text: `${confirmation ? "Your tickets are confirmed." : "Your event is coming up."}\n\n${details}\nConfirmation code: ${row.confirmationCode ?? "See your ticket receipt"}`,
+  } };
+}
+
+async function dispatch(job: OutboundMessage, config: Config, ventureId: string, now: Date) {
+  const where = { id: job.id, status: "queued", attempts: job.attempts };
+  const payload = await render(job, config, ventureId, now);
+  if (!payload) return prisma.outboundMessage.updateMany({ where, data: { status: "skipped" } });
+  if (payload.error) return prisma.outboundMessage.updateMany({ where, data: { status: "failed", lastError: payload.error } });
+  if (payload.defer) return prisma.outboundMessage.updateMany({ where, data: { nextAttemptAt: payload.defer } });
+  const provider = payload.email ? config.provider : "twilio";
+  const from = payload.email ? config.from : null;
+  const hash = createHash("sha256").update(JSON.stringify({ provider, from, email: payload.email, sms: payload.sms })).digest("hex");
+  // Do not retry an ambiguous attempt with changed content or after the provider's dedupe window.
+  if (job.payloadHash && (job.payloadHash !== hash || +now - +job.createdAt >= PROVIDER_WINDOW)) {
+    return prisma.outboundMessage.updateMany({ where, data: { status: "failed", lastError: "retry_unsafe" } });
+  }
+  const claim = await prisma.outboundMessage.updateMany({
+    where, data: { status: "sending", payloadHash: hash, attempts: { increment: 1 }, nextAttemptAt: new Date(+now + 120_000) },
+  });
+  if (!claim.count) return;
+  if (payload.email && config.provider === "gmail") {
+    let providerId: string;
+    try {
+      providerId = await sendViaGmail(config, payload.email);
+    } catch (error) {
+      const authFailed = error instanceof Error && "code" in error && error.code === "EAUTH";
+      // SMTP cannot tell us whether a timed-out submission was already accepted.
+      return finish(job, now, authFailed ? "gmail_auth_failed" : "gmail_send_failed", false);
+    }
+    return prisma.outboundMessage.update({
+      where: { id: job.id }, data: { status: "accepted", providerId, lastError: null },
+    });
+  }
+  let result: Response;
+  try {
+    if (payload.email && config.provider === "resend") {
+      const { senderName, replyTo, ...email } = payload.email;
+      result = await fetch("https://api.resend.com/emails", {
+        method: "POST", signal: providerTimeout(),
+        body: JSON.stringify({ ...email, from: fromAddress(senderName, config.from), reply_to: replyTo }),
+        headers: { Authorization: `Bearer ${config.key}`, "Content-Type": "application/json", "Idempotency-Key": job.dedupeKey },
+      });
+    } else if (payload.sms) {
+      const sms = smsConfig()!;
+      result = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sms.account}/Messages.json`, {
+        method: "POST", signal: providerTimeout(),
+        headers: { Authorization: `Basic ${Buffer.from(`${sms.account}:${sms.token}`).toString("base64")}` },
+        body: new URLSearchParams({ To: payload.sms.to, Body: payload.sms.text, MessagingServiceSid: sms.service }),
+      });
+    } else {
+      return finish(job, now, "provider_unavailable", false);
+    }
+  } catch {
+    return finish(job, now, "network_error", Boolean(payload.email));
+  }
+  const data = await result.json().catch(() => ({}));
+  if (result.ok) return prisma.outboundMessage.update({
+    where: { id: job.id }, data: { status: "accepted", providerId: data.id ?? data.sid ?? null, lastError: null },
+  });
+  if (data.code === 21610) return prisma.outboundMessage.update({
+    where: { id: job.id }, data: { status: "skipped", lastError: "sms_opted_out" },
+  });
+  return finish(job, now, `http_${result.status}`, result.status === 429 || Boolean(payload.email && result.status >= 500));
+}
+
+function finish(job: OutboundMessage, now: Date, lastError: string, retryable: boolean) {
+  return prisma.outboundMessage.update({ where: { id: job.id }, data: {
+    lastError, status: retryable && job.attempts + 1 < MAX_ATTEMPTS ? "queued" : "failed",
+    nextAttemptAt: new Date(+now + 60_000 * (2 ** job.attempts)),
+  } });
+}
+
+export async function runMessagingJob(config: Config, clock = () => new Date()) {
+  const venture = await ensurePamperedEvents();
+  const now = clock();
+  await discover(venture.id, now, Boolean(smsConfig()));
+  if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now },
+    kind: { not: "reminder_sms" }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
+  }, data: { status: "queued" } });
+  await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now } },
+    data: { status: "failed", lastError: "send_unconfirmed" } });
+
+  const jobs = await prisma.outboundMessage.findMany({ where: { status: "queued", nextAttemptAt: { lte: now } },
+    orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }], take: 32 });
+  // Stay under default provider request limits and bound the scheduler request duration.
+  for (const job of jobs) {
+    if (+clock() - +now > 20_000) break;
+    await dispatch(job, config, venture.id, clock());
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return { checked: jobs.length };
+}

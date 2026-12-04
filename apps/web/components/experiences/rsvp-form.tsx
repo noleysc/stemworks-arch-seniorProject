@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { requestErrorMessage, requestJson } from "@/lib/http";
-import { registrationDetailsSchema, type RegistrationDetails } from "@/lib/experiences/checkout-input";
+import { registrationDetailsSchema, SMS_REMINDER_DISCLOSURE, type RegistrationDetails } from "@/lib/experiences/checkout-input";
 import { validationMessage } from "@/lib/experiences/errors";
 
 type Vendor = {
@@ -29,11 +29,13 @@ export function RsvpForm({
   vendors,
   disclosureText,
   tiers,
+  smsRemindersEnabled = false,
 }: {
   slug: string;
   vendors: Vendor[];
   disclosureText: string;
   tiers: Tier[];
+  smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
   const available = tiers.filter((tier) => tier.remaining > 0);
@@ -94,6 +96,7 @@ export function RsvpForm({
         showOnGuestWall: formData.get("showOnGuestWall") === "on",
         networkOptIn: formData.get("networkOptIn") === "on",
         vendorOptIns: optIns,
+        smsReminder: formData.get("smsReminder") === "on",
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));
@@ -165,8 +168,7 @@ export function RsvpForm({
           {receipt.confirmationCode}
         </p>
         <p className="mt-4 text-sm leading-6 text-slate-600">
-          Marketing consent was saved only for the hosts you checked. Email and phone stay with the
-          organizer for this event, and with opted-in businesses for marketing.
+          Only the businesses you checked can send you marketing emails.
         </p>
       </div>
     );
@@ -241,6 +243,13 @@ export function RsvpForm({
 
       <Field label="A note for the wall (optional)" name="guestNote" placeholder="Saving my spot" />
 
+      {smsRemindersEnabled ? (
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="smsReminder" className="mt-1" />
+          <span>{SMS_REMINDER_DISCLOSURE}</span>
+        </label>
+      ) : null}
+
       <label className="flex items-start gap-3 text-sm">
         <input type="checkbox" name="showOnGuestWall" defaultChecked className="mt-1" />
         <span>Show me on the guest wall (first name only)</span>
@@ -254,7 +263,7 @@ export function RsvpForm({
 
       <fieldset className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
         <legend className="px-1 text-sm font-medium text-slate-900">Marketing consent</legend>
-        <p className="text-sm leading-6 text-slate-600">{disclosureText}</p>
+        <p className="text-sm leading-6 text-slate-600">{disclosureText.replace(" (email and SMS)", " (email)")}</p>
         {vendors.map((vendor) => (
           <label key={vendor.businessKey} className="flex items-start gap-3 text-sm">
             <input
@@ -266,7 +275,7 @@ export function RsvpForm({
               }
             />
             <span>
-              <span className="font-medium">Yes — {vendor.displayName} may market to me</span>
+              <span className="font-medium">Yes — {vendor.displayName} may send me marketing emails</span>
               <span className="text-slate-600"> · {vendor.roleLabel}</span>
             </span>
           </label>

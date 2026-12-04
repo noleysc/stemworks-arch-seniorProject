@@ -7,9 +7,10 @@ import { wallFirstName } from "@/lib/experiences/catalog";
 import { cardPaymentSchema, chargeTicketPayment, paymentMode } from "@/lib/experiences/payments";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
-import { registrationDetailsSchema } from "@/lib/experiences/checkout-input";
+import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
+import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
 
-export const rsvpInputSchema = registrationDetailsSchema.extend({
+export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
   payment: cardPaymentSchema.optional(),
 });
@@ -71,6 +72,7 @@ async function purchaseTickets(
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
+  const smsReminderPhone = input.smsReminder && emailConfig() && smsConfig() ? reminderPhone(phone) : null;
   const amountDueCents = tier.priceCents * input.ticketQuantity;
 
   const guest = await prisma.guestProfile.upsert({
@@ -130,6 +132,9 @@ async function purchaseTickets(
       guestNote: emptyToNull(input.guestNote),
       notes: emptyToNull(input.notes),
       checkedInAt: null,
+      smsReminderPhone,
+      smsReminderConsentAt: smsReminderPhone ? new Date() : null,
+      smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,
     }),
   });
   const confirmationCode = registration.confirmationCode!;
@@ -143,14 +148,14 @@ async function purchaseTickets(
         revokedAt: granted ? null : new Date(),
         source: "rsvp",
         guestId: guest.id,
-        channelScope: "marketing",
+        channelScope: "email",
       },
       create: {
         registrationId: registration.id,
         vendorId: vendor.id,
         guestId: guest.id,
         granted,
-        channelScope: "marketing",
+        channelScope: "email",
         source: "rsvp",
       },
     });
@@ -160,9 +165,9 @@ async function purchaseTickets(
         guestId: guest.id,
         businessKey: vendor.businessKey,
         action: granted ? "grant_marketing" : "decline_marketing",
-        channelScope: "marketing",
+        channelScope: "email",
         source: "rsvp",
-        disclosure: event.disclosureText,
+        disclosure: event.disclosureText.replace(" (email and SMS)", " (email)"),
       },
     });
 

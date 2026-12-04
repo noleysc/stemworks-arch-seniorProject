@@ -1,16 +1,19 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { CheckInBoard } from "@/components/experiences/check-in-board";
+import { EventSwitcher } from "@/components/experiences/event-switcher";
 import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
-import { EventSwitcher } from "@/components/experiences/event-switcher";
 import { getPrimaryEvent, listExperienceEvents, listRegistrations } from "@/lib/experiences/events";
+import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function GuestsPage({ searchParams }: { searchParams?: { event?: string } }) {
+  if (liveMessagingAuthRequired() && !(await messagingIdentity())?.operator) redirect("/vendor/marketing");
   const { definition } = getDemoSession();
   const events = await listExperienceEvents();
   const event = events.find((item) => item.slug === searchParams?.event) ?? (await getPrimaryEvent());

@@ -8,6 +8,7 @@ import { formatEventWhen } from "@/lib/dates";
 import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { listCrmContacts } from "@/lib/experiences/crm";
 import { listExperienceEvents } from "@/lib/experiences/events";
+import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
 
 const DEMO_VENDOR_KEY: Record<VentureKey, string> = {
   pampered_soul: "jade_haven",
@@ -18,7 +19,8 @@ const DEMO_VENDOR_KEY: Record<VentureKey, string> = {
 export async function VendorHome() {
   const session = getDemoSession();
   const venture = session.activeVenture;
-  const businessKey = DEMO_VENDOR_KEY[venture];
+  const identity = venture === "pampered_soul" && liveMessagingAuthRequired() ? await messagingIdentity() : null;
+  const businessKey = identity?.vendor?.businessKey ?? DEMO_VENDOR_KEY[venture];
   const { persona, ventureName } = {
     persona: session.definition.persona,
     ventureName: session.definition.ventureName,
@@ -46,6 +48,10 @@ export async function VendorHome() {
     );
   }
 
+  if (liveMessagingAuthRequired() && !identity?.vendor && !identity?.operator) return (
+    <p className="text-sm">Use your vendor account to <Link className="underline" href="/vendor/marketing">sign in to Messaging</Link> and view your business.</p>
+  );
+
   const [events, contacts] = await Promise.all([
     listExperienceEvents(),
     listCrmContacts(businessKey),
@@ -64,8 +70,7 @@ export async function VendorHome() {
         <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vendor · {ventureName}</p>
         <h1 className="mt-1 font-display text-4xl text-stone-950">{persona}</h1>
         <p className="mt-2 text-sm leading-6 text-stone-600">
-          Participating-business view for Pampered Soul events. Operational presence for every guest; contact
-          channels only when they opted into your marketing.
+          Participating-business view for Pampered Soul events and marketing subscribers.
         </p>
       </div>
 
@@ -111,14 +116,14 @@ export async function VendorHome() {
       <section className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
         <h2 className="font-display text-2xl">Opted-in contacts</h2>
         {contacts.length === 0 ? (
-          <p className="mt-3 text-sm text-stone-600">No marketing consents for Jade Haven yet.</p>
+          <p className="mt-3 text-sm text-stone-600">No marketing consents for this business yet.</p>
         ) : (
           <ul className="mt-4 space-y-3 text-sm">
             {contacts.map((contact) => (
               <li key={contact.id} className="border-b border-stone-100 pb-2">
                 <p className="font-medium text-stone-950">{contact.fullName}</p>
                 <p className="text-stone-600">
-                  {[contact.email, contact.phone].filter(Boolean).join(" · ") || "Channels hidden"} ·{" "}
+                  {identity && contact.email ? `${contact.email} · ` : ""}
                   {contact.followUpLabel}
                 </p>
               </li>

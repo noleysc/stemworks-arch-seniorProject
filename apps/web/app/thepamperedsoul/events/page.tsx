@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/money";
 import { listExperienceEvents } from "@/lib/experiences/events";
 import { eventScorecard } from "@/lib/experiences/scorecard";
 import { ensurePamperedSoul } from "@/lib/tenancy";
+import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function PamperedEventsPage() {
   const venture = await ensurePamperedSoul();
   const { definition } = getDemoSession();
   const canCreate = definition.canEditInvites;
+  const needsSignIn = canCreate && liveMessagingAuthRequired() && !(await messagingIdentity())?.operator;
   const events = await listExperienceEvents();
   const scorecard = events[0] ? await eventScorecard(events[0].slug) : null;
   const latest = events[0] ?? null;
@@ -44,6 +46,7 @@ export default async function PamperedEventsPage() {
           </Link>
         ) : null}
       </div>
+      {needsSignIn && <p className="text-sm text-slate-700"><Link href="/vendor/marketing" className="underline">Sign in with your staff account</Link> before creating or changing events.</p>}
 
       {latest ? (
         <ShareInviteLink slug={latest.slug} published={latestPublished} />

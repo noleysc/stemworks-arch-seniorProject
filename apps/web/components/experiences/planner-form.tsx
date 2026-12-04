@@ -179,6 +179,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
               <Input id="startsOn" name="startsOn" type="date" required />
             </Field>
             <TimePicker id="startsAtLabel" name="startsAtLabel" disabled={pending} />
+            <p className="text-sm text-slate-600">Event times use Eastern Time.</p>
           </div>
           <Field label="Location" htmlFor="location">
             <Input id="location" name="location" required defaultValue={DEFAULT_EVENT_LOCATION} />
