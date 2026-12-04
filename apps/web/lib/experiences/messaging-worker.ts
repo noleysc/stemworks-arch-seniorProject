@@ -26,6 +26,10 @@ export function ticketEmail(confirmationCode: string) {
   return { kind: TICKET_EMAIL, dedupeKey: `ticket:${confirmationCode}` };
 }
 
+export function registrationNotice(token: string, status: "pending" | "waitlisted" | "declined") {
+  return { kind: `registration_${status}`, dedupeKey: `registration:${token}:${status}` };
+}
+
 export async function sendTicketEmail(confirmationCode: string, config: GmailConfig, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const now = new Date();
   const venture = await eventVenture(desk);
@@ -134,6 +138,19 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
   });
   if (!row || row.event.ventureId !== ventureId) return null;
   const { event } = row;
+  if (job.kind.startsWith("registration_")) {
+    const status = job.kind.slice("registration_".length);
+    if (status !== "pending" && status !== "waitlisted" && status !== "declined") return null;
+    if (row.status !== status || !row.guest.email || !row.manageToken || event.status === "cancelled") return null;
+    if (job.dedupeKey !== registrationNotice(row.manageToken, status).dedupeKey) return null;
+    const subject = status === "pending" ? "Registration pending approval"
+      : status === "waitlisted" ? "You joined the waitlist" : "Registration not confirmed";
+    return { email: {
+      senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
+      subject: `${subject}: ${event.title.replace(/[\r\n]/g, " ")}`,
+      text: `${subject} for ${event.title}.\n\nSee your current registration status: ${config.origin}/e/ticket/${row.manageToken}`,
+    } };
+  }
   if (job.kind === TICKET_EMAIL || job.kind === "event_update") {
     const update = job.kind === "event_update";
     const cancelled = event.status === "cancelled";
@@ -150,7 +167,7 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     return { email: {
       senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
       subject: `${heading}: ${event.title.replace(/[\r\n]/g, " ")}`,
-      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}${!update && event.confirmationMessage ? `\n\n${event.confirmationMessage}` : ""}`,
+      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}${!cancelled && row.manageToken ? `\nManage your ticket: ${config.origin}/e/ticket/${row.manageToken}` : ""}${!update && event.confirmationMessage ? `\n\n${event.confirmationMessage}` : ""}`,
       icalEvent: calendarInvite(event, link, event.updatedAt, config.from, row.guest.email, cancelled),
       ticketCode: cancelled ? undefined : row.confirmationCode,
     } };

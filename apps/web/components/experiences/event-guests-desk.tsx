@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { CheckInBoard } from "@/components/experiences/check-in-board";
+import { AddEventGuest } from "@/components/experiences/add-event-guest";
 import { EventSwitcher } from "@/components/experiences/event-switcher";
 import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
@@ -62,6 +63,7 @@ export async function EventGuestsDesk({ desk, slug }: { desk: EventDesk; slug?: 
         )}
       </div>
       <EventSwitcher events={events} activeSlug={event.slug} basePath={`${config.base}/guests`} />
+      {owner && ["open", "full"].includes(event.status) ? <AddEventGuest key={event.id} slug={event.slug} desk={desk} tiers={event.tiers.filter((tier) => tier.isActive)} /> : null}
       <CheckInBoard
         key={event.id}
         eventSlug={event.slug}

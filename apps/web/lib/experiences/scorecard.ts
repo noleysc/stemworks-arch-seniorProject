@@ -45,7 +45,7 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
   const active = event.registrations.filter((reg) => occupiedStatuses.includes(reg.status));
   const attended = active.filter((reg) => reg.status === "attended");
   const ticketsSold = active.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const ticketRevenueCents = active.reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
+  const ticketRevenueCents = event.registrations.reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
   const general = event.tiers[0];
   const remainingSeats = Math.max(0, event.capacity - ticketsSold);
   const potentialTicketCents =
@@ -74,7 +74,8 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
   const tiers = event.tiers.map((tier) => {
     const soldRows = active.filter((reg) => reg.tierId === tier.id);
     const sold = soldRows.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-    const revenueCents = soldRows.reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
+    const revenueCents = event.registrations.filter((reg) => reg.tierId === tier.id)
+      .reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
     return {
       key: tier.key,
       label: tier.label,

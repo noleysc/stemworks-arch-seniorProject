@@ -186,8 +186,9 @@ export async function checkInRegistration(registrationId: string, desk?: EventDe
   if (!row) throw new PublicError("That guest registration could not be found. Refresh the guest list and try again.", 404);
   if (row.status === "cancelled") throw new PublicError("This registration was cancelled and cannot be checked in.");
   if (!occupiedStatuses.includes(row.status)) throw new PublicError("Confirm this guest’s ticket before checking them in.");
+  if (row.status === "attended") return row;
   return prisma.eventRegistration.update({
-    where: { id: registrationId },
+    where: { id: registrationId, status: row.status },
     data: { status: "attended", checkedInAt: new Date() },
   });
 }

@@ -4,6 +4,7 @@ export const EVENT_TIME_ZONE = "America/New_York";
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
 
 export function eventEnd(start: Date, startsOn: string, endsOn: string | undefined, endTime: string | undefined, timeZone: string) {
+  if (endsOn && endsOn !== startsOn && !endTime) throw new PublicError("Enter an end time for the selected end date.");
   if (!endTime) return { endsOn: startsOn, endsAtLabel: null, endsAt: null };
   const [hour, minute] = endTime.split(":").map(Number);
   const label = `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;

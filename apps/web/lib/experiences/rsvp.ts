@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { z } from "zod";
+import { randomBytes } from "node:crypto";
 
 import { prisma } from "@/lib/db";
 import { wallFirstName } from "@/lib/experiences/catalog";
@@ -10,7 +11,7 @@ import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experienc
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
-import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
+import { registrationNotice, sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 import { reservedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
@@ -139,6 +140,9 @@ async function purchaseTickets(
   if (existing && !["cancelled", "declined"].includes(existing.status)) {
     throw new PublicError("You already have tickets for this event. Contact the organizer if you need help.", 409);
   }
+  if (existing && existing.amountPaidCents > existing.refundedCents) {
+    throw new PublicError("Contact the organizer about your previous ticket payment before booking again.", 409);
+  }
 
   if (amountDueCents > 0 && !input.payment) {
     throw new PublicError("Payment is required for paid tickets. Enter your card details.");
@@ -160,7 +164,7 @@ async function purchaseTickets(
     eventId: event.id,
     desk,
     guestId: guest.id,
-    queueTicketEmail: messaging.queueTicketEmail && status === "confirmed",
+    queueTicketEmail: messaging.queueTicketEmail,
     build: (confirmationCode) => ({
       status,
       partySize: input.ticketQuantity,
@@ -169,6 +173,7 @@ async function purchaseTickets(
       amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
       refundedCents: 0,
       confirmationCode: status === "confirmed" ? confirmationCode : null,
+      manageToken: randomBytes(24).toString("base64url"),
       paymentRef: charge?.paymentRef ?? null,
       paymentStatus: status !== "confirmed" ? (charge ? "authorized" : "unpaid") : amountDueCents === 0 ? "comped" : "paid",
       paymentBrand: charge?.last4 ? charge.brand : null,
@@ -245,6 +250,7 @@ async function purchaseTickets(
     eventSlug: event.slug,
     status,
     confirmationCode,
+    managePath: `/e/ticket/${registration.manageToken}`,
     amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
     ticketQuantity: input.ticketQuantity,
     tierLabel: tier.label,
@@ -393,6 +399,7 @@ async function saveRegistrationWithUniqueCode(input: {
     amountDueCents: number;
     amountPaidCents: number;
     confirmationCode: string | null;
+    manageToken: string;
     paymentRef: string | null;
     paymentStatus: string;
     paymentBrand: string | null;
@@ -409,10 +416,10 @@ async function saveRegistrationWithUniqueCode(input: {
   let lastError: unknown;
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const confirmationCode = await nextConfirmationCode(prisma, input.desk);
-    const data = {
-      ...input.build(confirmationCode),
-      messages: input.queueTicketEmail ? { create: ticketEmail(confirmationCode) } : undefined,
-    };
+    const registration = input.build(confirmationCode);
+    const message = registration.status === "confirmed" ? ticketEmail(confirmationCode)
+      : registrationNotice(registration.manageToken, registration.status);
+    const data = { ...registration, messages: input.queueTicketEmail ? { create: message } : undefined };
     try {
       if (input.existingId) {
         return await prisma.eventRegistration.update({

@@ -18,7 +18,7 @@ import { PublicError } from "@/lib/experiences/errors";
 import { EVENT_TIME_ZONE, eventEnd, eventTimeInput, resolveEventStart } from "@/lib/experiences/event-time";
 import { emailConfig } from "@/lib/experiences/messaging-config";
 import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
-import { occupiedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
+import { reservedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
 import { eventPromosSchema } from "@/lib/experiences/event-promo";
 
 const endFields = {
@@ -336,14 +336,17 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   if (event.status === "cancelled") throw new PublicError("Cancelled events cannot be edited.");
   const timeZone = input.timeZone ?? event.timeZone ?? EVENT_TIME_ZONE;
   const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, timeZone);
-  const end = eventEnd(startsAt, input.startsOn, input.endsOn ?? event.endsOn ?? undefined, input.endTime ?? eventTimeInput(event.endsAtLabel), timeZone);
+  const end = eventEnd(
+    startsAt, input.startsOn, input.endsOn ?? (event.endsAtLabel ? event.endsOn ?? undefined : undefined),
+    input.endTime ?? eventTimeInput(event.endsAtLabel), timeZone,
+  );
   const calendarChanged = event.title !== input.title || event.location !== input.location ||
     event.startsAt?.getTime() !== startsAt.getTime() || event.endsAt?.getTime() !== end.endsAt?.getTime();
 
   const soldByTier = new Map<string, number>();
   for (const registration of event.registrations) {
     if (!registration.tierId) continue;
-    if (!occupiedStatuses.includes(registration.status)) continue;
+    if (!reservedStatuses.includes(registration.status)) continue;
     soldByTier.set(
       registration.tierId,
       (soldByTier.get(registration.tierId) ?? 0) + registration.ticketQuantity,
@@ -358,7 +361,13 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
     if (!incomingIds.has(existing.id) && sold > 0) {
       throw new PublicError(`Cannot remove “${existing.label}” — ${sold} ticket(s) already sold.`);
     }
+    if (!incomingIds.has(existing.id) && event.registrations.some((row) =>
+      row.tierId === existing.id && ["pending", "waitlisted", "declining"].includes(row.status),
+    )) throw new PublicError(`Resolve pending requests for “${existing.label}” before removing it.`);
   }
+  const occupied = event.registrations.filter((row) => reservedStatuses.includes(row.status))
+    .reduce((count, row) => count + row.ticketQuantity, 0);
+  if (input.capacity < occupied) throw new PublicError(`Event capacity must be at least ${occupied}.`);
 
   const usedKeys = new Set(
     event.tiers.filter((tier) => incomingIds.has(tier.id)).map((tier) => tier.key),
@@ -420,6 +429,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         startsAt,
         timeZone,
         capacity: input.capacity,
+        status: ["open", "full"].includes(event.status) ? (occupied >= input.capacity ? "full" : "open") : undefined,
         hostDisplayName: input.hostDisplayName,
         registrationQuestions: input.registrationQuestions ? JSON.stringify(input.registrationQuestions) : undefined,
         waitlistEnabled: input.waitlistEnabled,

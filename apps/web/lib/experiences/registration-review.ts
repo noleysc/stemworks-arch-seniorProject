@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { PublicError } from "@/lib/experiences/errors";
 import { emailConfig } from "@/lib/experiences/messaging-config";
-import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
+import { registrationNotice, sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { settleTicketAuthorization } from "@/lib/experiences/payments";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
 import { reservedStatuses } from "@/lib/experiences/ticket-availability";
@@ -44,7 +44,13 @@ export async function reviewRegistration(registrationId: string, action: "approv
     const row = await tx.eventRegistration.findUniqueOrThrow({ where: { id: result.id } });
     if (row.status !== interim) return row;
     if (action === "decline") {
-      return tx.eventRegistration.update({ where: { id: row.id }, data: { status: "declined", paymentStatus: "unpaid" } });
+      return tx.eventRegistration.update({
+        where: { id: row.id },
+        data: {
+          status: "declined", paymentStatus: "unpaid",
+          messages: config?.provider === "gmail" && row.manageToken ? { create: registrationNotice(row.manageToken, "declined") } : undefined,
+        },
+      });
     }
     const confirmationCode = await nextConfirmationCode(tx, desk);
     return tx.eventRegistration.update({

@@ -498,6 +498,7 @@ model EventRegistration {
   amountPaidCents  Int             @default(0)
   amountDueCents   Int             @default(0)
   confirmationCode String?
+  manageToken      String?         @unique
   paymentRef       String?
   paymentStatus    String          @default("unpaid")
   paymentBrand     String?

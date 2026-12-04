@@ -3,6 +3,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { create as createQr } from "qrcode";
 
@@ -59,6 +60,7 @@ export function RsvpForm({
   const [receipt, setReceipt] = useState<{
     confirmationCode: string | null;
     status: "confirmed" | "pending" | "waitlisted";
+    managePath: string;
     amountPaidCents: number;
     ticketQuantity: number;
     tierLabel: string;
@@ -172,6 +174,7 @@ export function RsvpForm({
         : "We couldn’t confirm your free tickets. Check your registration with the organizer before trying again.");
       setReceipt({
         status: payload.status,
+        managePath: payload.managePath,
         confirmationCode: payload.confirmationCode,
         amountPaidCents: payload.amountPaidCents,
         ticketQuantity: payload.ticketQuantity,
@@ -192,6 +195,7 @@ export function RsvpForm({
       <div className="rounded-3xl bg-white p-6 text-slate-950">
         <h2 className="font-display text-3xl">{receipt.status === "waitlisted" ? "You joined the waitlist" : "Registration pending approval"}</h2>
         <p className="mt-3 text-sm">Your tickets are not confirmed yet. We’ll email your ticket if the host approves your request.</p>
+        <Link href={receipt.managePath} className="mt-3 inline-block text-sm underline">Manage your registration</Link>
       </div>
     );
     return (
@@ -210,6 +214,7 @@ export function RsvpForm({
           {receipt.confirmationCode}
         </p>
         {receipt.confirmationCode ? <TicketQr code={receipt.confirmationCode} /> : null}
+        <Link href={receipt.managePath} className="mt-3 inline-block text-sm underline">View or manage your ticket</Link>
         <p className="mt-4 text-sm leading-6 text-slate-600">
           Only the businesses you checked can send you marketing emails.
         </p>
@@ -395,7 +400,7 @@ export function RsvpForm({
   );
 }
 
-function TicketQr({ code }: { code: string }) {
+export function TicketQr({ code }: { code: string }) {
   const { modules } = createQr(code);
   const path = Array.from(modules.data, (value, index) => value
     ? `M${index % modules.size} ${Math.floor(index / modules.size)}h1v1h-1z`
