@@ -54,13 +54,18 @@ export async function listCalendarItems(from: string, to: string): Promise<Calen
   }
 
   for (const appointment of appointments) {
+    const bits = [
+      appointment.clientName,
+      appointment.therapistLabel ? `with ${appointment.therapistLabel}` : null,
+      appointment.confirmationCode,
+    ].filter(Boolean);
     items.push({
       id: `appt-${appointment.id}`,
       kind: "appointment",
       date: appointment.appointmentOn,
       timeLabel: appointment.startsAtLabel,
       title: appointment.serviceTitle,
-      detail: `${appointment.clientName}${appointment.confirmationCode ? ` · ${appointment.confirmationCode}` : ""}`,
+      detail: bits.join(" · "),
       href: "/thepamperedsoul/bookings",
       status: appointment.status,
     });

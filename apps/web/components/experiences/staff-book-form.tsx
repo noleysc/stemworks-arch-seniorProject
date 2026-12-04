@@ -10,17 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { APPOINTMENT_TIME_OPTIONS } from "@/lib/experiences/appointment-times";
-import { formatDuration, formatMenuPrice, spaServicesByCategory } from "@/lib/experiences/spa-menu";
+import { bookableSpaServicesForDate, formatDuration, formatMenuPrice } from "@/lib/experiences/spa-menu";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
 export function StaffBookForm({ providerNames = [] }: { providerNames?: string[] }) {
   const router = useRouter();
-  const bookable = useMemo(
-    () => spaServicesByCategory().flatMap((group) => group.services.filter((s) => s.menuPriceCents != null)),
-    [],
-  );
-  const [serviceKey, setServiceKey] = useState(bookable[0]?.key ?? "");
   const [appointmentOn, setAppointmentOn] = useState("");
+  const bookable = useMemo(() => bookableSpaServicesForDate(appointmentOn || null), [appointmentOn]);
+  const [serviceKey, setServiceKey] = useState(bookable[0]?.key ?? "");
   const [therapistLabel, setTherapistLabel] = useState(providerNames[0] ?? "");
   const [timeOptions, setTimeOptions] = useState<string[]>([...APPOINTMENT_TIME_OPTIONS]);
   const [startsAtLabel, setStartsAtLabel] = useState<string>(APPOINTMENT_TIME_OPTIONS[2]);
@@ -28,6 +25,12 @@ export function StaffBookForm({ providerNames = [] }: { providerNames?: string[]
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const selected = bookable.find((service) => service.key === serviceKey) ?? bookable[0];
+
+  useEffect(() => {
+    if (!bookable.some((service) => service.key === serviceKey) && bookable[0]) {
+      setServiceKey(bookable[0].key);
+    }
+  }, [bookable, serviceKey]);
 
   useEffect(() => {
     if (!appointmentOn) {

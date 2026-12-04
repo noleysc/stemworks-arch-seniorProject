@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { APPOINTMENT_TIME_OPTIONS } from "@/lib/experiences/appointment-times";
 import {
+  bookableSpaServicesForDate,
   formatDuration,
   formatMenuPrice,
   spaServicesByCategory,
@@ -24,9 +25,10 @@ const LOOP_RESET_MS = 12000;
 
 export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
   const groups = useMemo(() => spaServicesByCategory(), []);
+  const [appointmentOn, setAppointmentOn] = useState("");
   const bookable = useMemo(
-    () => groups.flatMap((group) => group.services.filter((service) => service.menuPriceCents != null)),
-    [groups],
+    () => bookableSpaServicesForDate(appointmentOn || null),
+    [appointmentOn],
   );
   const [serviceKey, setServiceKey] = useState(bookable[0]?.key ?? "");
   const [pending, setPending] = useState(false);
@@ -44,6 +46,12 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
   } | null>(null);
 
   const selected = bookable.find((service) => service.key === serviceKey) ?? bookable[0];
+
+  useEffect(() => {
+    if (!bookable.some((service) => service.key === serviceKey) && bookable[0]) {
+      setServiceKey(bookable[0].key);
+    }
+  }, [bookable, serviceKey]);
 
   useEffect(() => {
     if (!loop || receipt || pauseRotate || bookable.length < 2) return;
@@ -198,13 +206,16 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
           ) : null}
         </div>
         <div className="grid gap-3">
-          {groups.map((group) => (
-            <div key={group.key} className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-700">{group.label}</p>
-              <ul className="grid gap-2">
-                {group.services
-                  .filter((service) => service.menuPriceCents != null)
-                  .map((service) => (
+          {groups.map((group) => {
+            const services = group.services.filter((service) =>
+              bookable.some((row) => row.key === service.key),
+            );
+            if (services.length === 0) return null;
+            return (
+              <div key={group.key} className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-700">{group.label}</p>
+                <ul className="grid gap-2">
+                  {services.map((service) => (
                     <ServiceOption
                       key={service.key}
                       service={service}
@@ -215,15 +226,29 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
                       }}
                     />
                   ))}
-              </ul>
-            </div>
-          ))}
+                </ul>
+              </div>
+            );
+          })}
         </div>
+        {appointmentOn && !bookable.some((service) => service.key === "throwback-thursday") ? (
+          <p className="text-xs text-slate-600">
+            Throwback Thursday only appears when you pick a Thursday.
+          </p>
+        ) : null}
       </section>
 
       <section className="grid gap-4 rounded-[1.5rem] border border-slate-900/10 bg-slate-50 p-5 sm:grid-cols-2">
         <Field label="Date" htmlFor="appointmentOn">
-          <Input id="appointmentOn" name="appointmentOn" type="date" required className="bg-white text-slate-950" />
+          <Input
+            id="appointmentOn"
+            name="appointmentOn"
+            type="date"
+            required
+            className="bg-white text-slate-950"
+            value={appointmentOn}
+            onChange={(event) => setAppointmentOn(event.target.value)}
+          />
         </Field>
         <Field label="Time" htmlFor="startsAtLabel">
           <select

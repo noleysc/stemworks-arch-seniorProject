@@ -7,7 +7,11 @@ import {
   appointmentWindowMinutes,
   windowsOverlap,
 } from "@/lib/experiences/appointment-times";
-import { getSpaService, requireSpaService } from "@/lib/experiences/spa-menu";
+import {
+  getSpaService,
+  isSpaServiceAllowedOnDate,
+  requireSpaService,
+} from "@/lib/experiences/spa-menu";
 import { assertProviderHours } from "@/lib/experiences/providers";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
@@ -819,15 +823,13 @@ export function massageBookTemplateCsv() {
 
 /** Throwback Thursday and similar day-locked specials. */
 function assertServiceAllowedOnDate(serviceKey: string, appointmentOn: string) {
-  if (serviceKey !== "throwback-thursday") return;
-  const [year, month, day] = appointmentOn.split("-").map(Number);
-  if (!year || !month || !day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(appointmentOn)) {
     throw new PublicError("Use a YYYY-MM-DD date.");
   }
-  // Business calendar date in America/New_York terms: treat the stored date as the local business day.
-  const weekday = new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
-  if (weekday !== 4) {
-    throw new PublicError("Throwback Thursday is only available on Thursdays. Choose a Thursday or another service.");
+  if (!isSpaServiceAllowedOnDate(serviceKey, appointmentOn)) {
+    throw new PublicError(
+      "Throwback Thursday is only available on Thursdays. Choose a Thursday or another service.",
+    );
   }
 }
 

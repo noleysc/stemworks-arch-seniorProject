@@ -31,6 +31,8 @@ Merged via PR #5 (and follow-ons on this branch):
 | Throwback Thursday day rule | This branch |
 | Therapist roster + weekly hours | This branch |
 | Per-therapist overlap checks | This branch |
+| Throwback Thursday date-aware menu | This branch |
+| Calendar chips show therapist | This branch |
 
 **Out of scope this branch:** email/SMS confirmations and reminders (deferred).
 
