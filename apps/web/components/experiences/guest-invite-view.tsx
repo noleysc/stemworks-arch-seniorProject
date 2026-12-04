@@ -8,6 +8,8 @@ import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { saleStatus } from "@/lib/experiences/ticket-availability";
+import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 
 type GuestInviteViewProps = {
   event: ExperienceEventRecord;
@@ -211,6 +213,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
 
         {checkoutEnabled ? (
           <RsvpForm
+            questions={event.registrationQuestions}
             smsRemindersEnabled={Boolean(emailConfig() && smsConfig())}
             slug={event.slug}
             disclosureText={event.disclosureText}
@@ -219,12 +222,15 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
               displayName: vendor.displayName,
               roleLabel: vendor.roleLabel,
             }))}
-            tiers={event.tiers.map((tier) => ({
+            tiers={event.tiers.filter((tier) => tier.isActive).map((tier) => ({
               key: tier.key,
               label: tier.label,
               description: tier.description,
               priceCents: tier.priceCents,
-              remaining: tier.remaining,
+              remaining: Math.min(tier.remaining, Math.max(0, event.capacity - event.ticketCount)),
+              saleStatus: saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE),
+              waitlist: event.waitlistEnabled && tier.priceCents === 0,
+              requiresApproval: tier.requiresApproval && tier.priceCents === 0,
             }))}
           />
         ) : (

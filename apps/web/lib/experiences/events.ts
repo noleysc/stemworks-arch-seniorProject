@@ -4,6 +4,8 @@ import { eventStatusLabel, wallFirstName } from "@/lib/experiences/catalog";
 import { prisma } from "@/lib/db";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
+import { readRegistrationAnswers, readRegistrationQuestions, type RegistrationQuestion } from "@/lib/experiences/registration-questions";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 
 export type TicketTierRecord = {
   id: string;
@@ -16,6 +18,9 @@ export type TicketTierRecord = {
   remaining: number;
   sortOrder: number;
   isActive: boolean;
+  salesStart: string | null;
+  salesEnd: string | null;
+  requiresApproval: boolean;
 };
 
 export type ItineraryBlock = {
@@ -48,6 +53,8 @@ export type ExperienceEventRecord = {
   statusLabel: string;
   disclosureText: string;
   hostDisplayName: string;
+  registrationQuestions: RegistrationQuestion[];
+  waitlistEnabled: boolean;
   registeredCount: number;
   ticketCount: number;
   attendedCount: number;
@@ -147,6 +154,7 @@ export async function listRegistrations(eventId: string) {
     createdAt: row.createdAt.toISOString(),
     tierId: row.tierId,
     tierLabel: row.tier?.label ?? null,
+    answers: readRegistrationAnswers(row.registrationAnswers),
     guest: {
       id: row.guest.id,
       fullName: row.guest.fullName,
@@ -167,6 +175,7 @@ export async function checkInRegistration(registrationId: string) {
   const row = await prisma.eventRegistration.findUnique({ where: { id: registrationId } });
   if (!row) throw new PublicError("That guest registration could not be found. Refresh the guest list and try again.", 404);
   if (row.status === "cancelled") throw new PublicError("This registration was cancelled and cannot be checked in.");
+  if (!occupiedStatuses.includes(row.status)) throw new PublicError("Confirm this guest’s ticket before checking them in.");
   return prisma.eventRegistration.update({
     where: { id: registrationId },
     data: { status: "attended", checkedInAt: new Date() },
@@ -188,6 +197,8 @@ function toRecord(row: {
   status: string;
   disclosureText: string;
   hostDisplayName: string;
+  registrationQuestions: string | null;
+  waitlistEnabled: boolean;
   vendors: { id: string; businessKey: string; displayName: string; roleLabel: string; sortOrder: number }[];
   tiers: {
     id: string;
@@ -198,6 +209,9 @@ function toRecord(row: {
     quantityAvailable: number;
     sortOrder: number;
     isActive: boolean;
+    salesStart: string | null;
+    salesEnd: string | null;
+    requiresApproval: boolean;
   }[];
   itineraryItems?: {
     id: string;
@@ -219,7 +233,7 @@ function toRecord(row: {
     tierId: string | null;
   }[];
 }): ExperienceEventRecord {
-  const active = row.registrations.filter((reg) => reg.status !== "cancelled");
+  const active = row.registrations.filter((reg) => occupiedStatuses.includes(reg.status));
   const attended = row.registrations.filter((reg) => reg.status === "attended");
   const ticketCount = active.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
   const soldByTier = new Map<string, number>();
@@ -244,6 +258,8 @@ function toRecord(row: {
     statusLabel: eventStatusLabel(row.status),
     disclosureText: row.disclosureText,
     hostDisplayName: row.hostDisplayName,
+    registrationQuestions: readRegistrationQuestions(row.registrationQuestions),
+    waitlistEnabled: row.waitlistEnabled,
     registeredCount: active.length,
     ticketCount,
     attendedCount: attended.length,
@@ -275,6 +291,9 @@ function toRecord(row: {
         remaining: Math.max(0, tier.quantityAvailable - quantitySold),
         sortOrder: tier.sortOrder,
         isActive: tier.isActive,
+        salesStart: tier.salesStart,
+        salesEnd: tier.salesEnd,
+        requiresApproval: tier.requiresApproval,
       };
     }),
   };

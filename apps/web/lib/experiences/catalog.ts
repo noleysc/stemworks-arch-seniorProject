@@ -13,6 +13,9 @@ export const REGISTRATION_STATUSES = [
   { key: "confirmed", label: "Ticketed" },
   { key: "attended", label: "Checked in" },
   { key: "no_show", label: "No show" },
+  { key: "pending", label: "Pending approval" },
+  { key: "waitlisted", label: "Waitlisted" },
+  { key: "declined", label: "Declined" },
   { key: "cancelled", label: "Cancelled" },
 ] as const;
 

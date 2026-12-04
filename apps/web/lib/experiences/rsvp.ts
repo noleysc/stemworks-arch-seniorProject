@@ -10,6 +10,9 @@ import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
 import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
+import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
+import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
+import { occupiedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
 
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
@@ -24,7 +27,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
       vendors: true,
       tiers: true,
       registrations: {
-        where: { status: { not: "cancelled" } },
+        where: { status: { in: occupiedStatuses } },
         select: { id: true, ticketQuantity: true, tierId: true },
       },
     },
@@ -33,7 +36,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
   const config = emailConfig();
   const gmail = config?.provider === "gmail" ? config : null;
   const receipt = await purchaseTickets(event, input, { queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig()) });
-  if (gmail) {
+  if (gmail && receipt.confirmationCode) {
     try {
       await sendTicketEmail(receipt.confirmationCode, gmail);
     } catch {
@@ -52,6 +55,9 @@ async function purchaseTickets(
     capacity: number;
     status: string;
     disclosureText: string;
+    registrationQuestions: string | null;
+    timeZone: string | null;
+    waitlistEnabled: boolean;
     vendors: { id: string; businessKey: string; displayName: string }[];
     tiers: {
       id: string;
@@ -60,28 +66,40 @@ async function purchaseTickets(
       quantityAvailable: number;
       isActive: boolean;
       label: string;
+      salesStart: string | null;
+      salesEnd: string | null;
+      requiresApproval: boolean;
     }[];
     registrations: { id: string; ticketQuantity: number; tierId: string | null }[];
   },
   input: z.infer<typeof rsvpInputSchema>,
   messaging: { queueTicketEmail: boolean; smsEnabled: boolean },
 ) {
-  if (event.status !== "open") throw new PublicError("Tickets are sold out or closed for this event.", 409);
+  if (!["open", "full"].includes(event.status)) throw new PublicError("Tickets are sold out or closed for this event.", 409);
+  const answers = readRegistrationQuestions(event.registrationQuestions).flatMap(({ id, label, required, options }) => {
+    const answer = input.answers[id];
+    if (!answer && required) throw new PublicError(`Please answer “${label}”.`);
+    if (answer && options.length && !options.includes(answer)) throw new PublicError(`Choose an option for “${label}”.`);
+    return answer ? [{ id, label, answer }] : [];
+  });
 
   const tier = event.tiers.find((item) => item.key === input.tierKey && item.isActive);
   if (!tier) throw new PublicError("That ticket type is no longer available. Choose another ticket type.", 409);
+  const saleClosed = saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE);
+  if (saleClosed) throw new PublicError(`${saleClosed} for this ticket type.`, 409);
 
   const ticketsSold = event.registrations.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  if (ticketsSold + input.ticketQuantity > event.capacity) {
-    throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
-  }
-
   const soldInTier = event.registrations
     .filter((reg) => reg.tierId === tier.id)
     .reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  if (soldInTier + input.ticketQuantity > tier.quantityAvailable) {
-    throw new PublicError("There aren’t enough tickets left in that ticket type. Choose fewer tickets or another type.", 409);
+  const soldOut = ticketsSold + input.ticketQuantity > event.capacity || soldInTier + input.ticketQuantity > tier.quantityAvailable;
+  if (input.ticketQuantity > Math.min(event.capacity, tier.quantityAvailable)) {
+    throw new PublicError("Choose fewer tickets for this ticket type.", 409);
   }
+  if (soldOut && (!event.waitlistEnabled || tier.priceCents > 0)) {
+    throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
+  }
+  const status = soldOut ? "waitlisted" : tier.requiresApproval && tier.priceCents === 0 ? "pending" : "confirmed";
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
@@ -106,7 +124,7 @@ async function purchaseTickets(
   const existing = await prisma.eventRegistration.findUnique({
     where: { eventId_guestId: { eventId: event.id, guestId: guest.id } },
   });
-  if (existing && existing.status !== "cancelled") {
+  if (existing && !["cancelled", "declined"].includes(existing.status)) {
     throw new PublicError("You already have tickets for this event. Contact the organizer if you need help.", 409);
   }
 
@@ -114,44 +132,45 @@ async function purchaseTickets(
     throw new PublicError("Payment is required for paid tickets. Enter your card details.");
   }
 
-  const charge = await chargeTicketPayment({
+  const charge = status === "confirmed" ? await chargeTicketPayment({
     amountCents: amountDueCents,
     email,
     phone,
     fullName: input.fullName,
     description: `${event.title} · ${tier.label} × ${input.ticketQuantity}`,
     card: amountDueCents > 0 ? input.payment : null,
-  });
+  }) : null;
 
   const registration = await saveRegistrationWithUniqueCode({
     existingId: existing?.id ?? null,
     eventId: event.id,
     guestId: guest.id,
-    queueTicketEmail: messaging.queueTicketEmail,
+    queueTicketEmail: messaging.queueTicketEmail && status === "confirmed",
     build: (confirmationCode) => ({
-      status: "confirmed" as const,
+      status,
       partySize: input.ticketQuantity,
       ticketQuantity: input.ticketQuantity,
       amountDueCents,
-      amountPaidCents: charge.amountCents,
-      confirmationCode,
-      paymentRef: charge.paymentRef,
-      paymentStatus: amountDueCents === 0 ? "comped" : "paid",
-      paymentBrand: charge.last4 ? charge.brand : null,
-      paymentLast4: charge.last4 || null,
-      paidAt: charge.paidAt,
+      amountPaidCents: charge?.amountCents ?? 0,
+      confirmationCode: status === "confirmed" ? confirmationCode : null,
+      paymentRef: charge?.paymentRef ?? null,
+      paymentStatus: status !== "confirmed" ? "unpaid" : amountDueCents === 0 ? "comped" : "paid",
+      paymentBrand: charge?.last4 ? charge.brand : null,
+      paymentLast4: charge?.last4 || null,
+      paidAt: charge?.paidAt ?? null,
       tierId: tier.id,
       showOnGuestWall: input.showOnGuestWall,
       wallName: wallFirstName(input.fullName),
       guestNote: emptyToNull(input.guestNote),
       notes: emptyToNull(input.notes),
       checkedInAt: null,
+      registrationAnswers: JSON.stringify(answers),
       smsReminderPhone,
       smsReminderConsentAt: smsReminderPhone ? new Date() : null,
       smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,
     }),
   });
-  const confirmationCode = registration.confirmationCode!;
+  const confirmationCode = registration.confirmationCode;
 
   for (const vendor of event.vendors) {
     const granted = Boolean(input.vendorOptIns[vendor.businessKey]);
@@ -198,7 +217,7 @@ async function purchaseTickets(
     }
   }
 
-  if (ticketsSold + input.ticketQuantity >= event.capacity) {
+  if (status === "confirmed" && ticketsSold + input.ticketQuantity >= event.capacity) {
     await prisma.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
   }
 
@@ -206,14 +225,15 @@ async function purchaseTickets(
     registrationId: registration.id,
     guestId: guest.id,
     eventSlug: event.slug,
+    status,
     confirmationCode,
-    amountPaidCents: charge.amountCents,
+    amountPaidCents: charge?.amountCents ?? 0,
     ticketQuantity: input.ticketQuantity,
     tierLabel: tier.label,
-    paymentRef: charge.paymentRef,
-    paymentBrand: charge.last4 ? charge.brand : null,
-    paymentLast4: charge.last4 || null,
-    paymentMode: charge.mode || paymentMode(),
+    paymentRef: charge?.paymentRef ?? null,
+    paymentBrand: charge?.last4 ? charge.brand : null,
+    paymentLast4: charge?.last4 || null,
+    paymentMode: charge?.mode ?? paymentMode(),
   };
 }
 
@@ -318,14 +338,14 @@ async function upsertCrmContact(input: {
 }
 
 /** Globally unique. confirmationCode is unique across all events, not per event. */
-async function nextConfirmationCode() {
+export async function nextConfirmationCode(client: Pick<typeof prisma, "eventRegistration"> = prisma) {
   const year = new Date().getUTCFullYear();
-  const total = await prisma.eventRegistration.count();
+  const total = await client.eventRegistration.count();
 
   for (let offset = 0; offset < 32; offset += 1) {
     const seq = String(total + 1 + offset).padStart(4, "0");
     const code = `PS-${year}-${seq}`;
-    const taken = await prisma.eventRegistration.findUnique({ where: { confirmationCode: code } });
+    const taken = await client.eventRegistration.findUnique({ where: { confirmationCode: code } });
     if (!taken) return code;
   }
 
@@ -334,7 +354,7 @@ async function nextConfirmationCode() {
       .toString()
       .padStart(6, "0");
     const code = `PS-${year}-${suffix}`;
-    const taken = await prisma.eventRegistration.findUnique({ where: { confirmationCode: code } });
+    const taken = await client.eventRegistration.findUnique({ where: { confirmationCode: code } });
     if (!taken) return code;
   }
 
@@ -347,12 +367,12 @@ async function saveRegistrationWithUniqueCode(input: {
   guestId: string;
   queueTicketEmail: boolean;
   build: (confirmationCode: string) => {
-    status: "confirmed";
+    status: "confirmed" | "pending" | "waitlisted";
     partySize: number;
     ticketQuantity: number;
     amountDueCents: number;
     amountPaidCents: number;
-    confirmationCode: string;
+    confirmationCode: string | null;
     paymentRef: string | null;
     paymentStatus: string;
     paymentBrand: string | null;

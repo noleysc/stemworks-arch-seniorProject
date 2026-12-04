@@ -82,6 +82,7 @@ test("ticket purchase charges card and grants marketing consent only for that ve
   assert.equal(result.ticketQuantity, 2);
   assert.equal(result.amountPaidCents, 13000);
   assert.equal(result.paymentLast4, "4242");
+  assert.ok(result.confirmationCode);
   assert.match(result.confirmationCode, /^PS-\d{4}-[A-Z0-9]+$/);
 
   const registration = await prisma.eventRegistration.findUniqueOrThrow({
@@ -258,6 +259,7 @@ test("free tickets confirm without payment information", async () => {
 
   assert.equal(result.amountPaidCents, 0);
   assert.equal(result.paymentLast4, null);
+  assert.ok(result.confirmationCode);
   assert.match(result.confirmationCode, /^PS-\d{4}-/);
 
   const registration = await prisma.eventRegistration.findUniqueOrThrow({

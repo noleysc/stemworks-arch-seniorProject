@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { SpaMenuPicker } from "@/components/experiences/spa-menu-picker";
+import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
+import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +18,7 @@ import { requestErrorMessage, requestJson } from "@/lib/http";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL, type SpaService } from "@/lib/experiences/spa-menu";
 
-type DraftTier = {
+type DraftTier = TicketControlsValue & {
   localId: string;
   id?: string;
   label: string;
@@ -50,6 +52,8 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
   const [location, setLocation] = useState(event.location);
   const [capacity, setCapacity] = useState(String(event.capacity));
   const [hostDisplayName, setHostDisplayName] = useState(event.hostDisplayName);
+  const [registrationQuestions, setRegistrationQuestions] = useState(event.registrationQuestions);
+  const [waitlistEnabled, setWaitlistEnabled] = useState(event.waitlistEnabled);
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
       localId: tier.id,
@@ -59,6 +63,9 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
       price: centsToDollars(tier.priceCents),
       quantityAvailable: String(tier.quantityAvailable),
       sold: tier.quantitySold,
+      salesStart: tier.salesStart,
+      salesEnd: tier.salesEnd,
+      requiresApproval: tier.requiresApproval,
     })),
   );
 
@@ -138,12 +145,17 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
           startsAtLabel,
           capacity,
           hostDisplayName,
+          registrationQuestions,
+          waitlistEnabled,
           tiers: tiers.map((tier) => ({
             id: tier.id,
             label: tier.label,
             description: tier.description,
             price: tier.price,
             quantityAvailable: tier.quantityAvailable,
+            salesStart: tier.salesStart ?? undefined,
+            salesEnd: tier.salesEnd ?? undefined,
+            requiresApproval: tier.requiresApproval,
           })),
         }),
       }, "We couldn’t save your event changes. Please try again.");
@@ -364,6 +376,9 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
                       ? `${tier.sold} sold · min quantity ${tier.sold} · ${formatTicketPrice(Math.round(Number(tier.price || 0) * 100) || 0)}`
                       : "No tickets sold yet"}
                   </p>
+                  {!cancelled ? <TicketControls ticket={tier} onChange={(patch) => setTiers((current) =>
+                    current.map((row) => row.localId === tier.localId ? { ...row, ...patch } : row),
+                  )} /> : null}
                   {tiers.length > 1 && tier.sold === 0 && !cancelled ? (
                     <button
                       type="button"
@@ -397,8 +412,13 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
                 Add ticket type
               </Button>
             ) : null}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={waitlistEnabled} disabled={cancelled} onChange={(event) => setWaitlistEnabled(event.target.checked)} />
+              Enable a waitlist
+            </label>
           </section>
 
+          <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={cancelled || pendingKey !== null} />
           <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             {!cancelled ? (
               <Button type="button" disabled={pendingKey === "save"} onClick={saveDetails}>

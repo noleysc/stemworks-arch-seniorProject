@@ -408,6 +408,8 @@ model ExperienceEvent {
   disclosureText   String
   hostDisplayName  String   @default("Jade Experiences")
   coverTone        String   @default("slate")
+  registrationQuestions String?
+  waitlistEnabled  Boolean @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   vendors          EventVendor[]
@@ -450,6 +452,9 @@ model TicketTier {
   quantityAvailable Int
   sortOrder        Int             @default(0)
   isActive         Boolean         @default(true)
+  salesStart       String?
+  salesEnd         String?
+  requiresApproval Boolean         @default(false)
   registrations    EventRegistration[]
 
   @@unique([eventId, key])
@@ -499,6 +504,7 @@ model EventRegistration {
   smsReminderPhone String?
   smsReminderConsentAt DateTime?
   smsReminderDisclosure String?
+  registrationAnswers String?
   messages         OutboundMessage[]
 
   @@unique([eventId, guestId])

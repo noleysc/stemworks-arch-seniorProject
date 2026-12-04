@@ -25,6 +25,7 @@ export const registrationDetailsSchema = z.object({
   networkOptIn: z.boolean().default(false),
   vendorOptIns: z.record(z.string(), z.boolean()).default({}),
   smsReminder: z.boolean().default(false),
+  answers: z.record(z.string().uuid(), z.string().trim().max(1200)).default({}),
 }).refine((value) => !value.smsReminder || reminderPhone(value.phone) !== null, {
   path: ["phone"], message: "Enter a mobile number with its country code for text reminders.",
 });

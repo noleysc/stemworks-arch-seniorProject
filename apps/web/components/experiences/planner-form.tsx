@@ -2,6 +2,10 @@
 
 "use client";
 
+import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
+import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
+import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
+
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
 
@@ -27,7 +31,7 @@ type DraftItem = {
   menuPriceCents?: number | null;
 };
 
-type DraftTier = {
+type DraftTier = TicketControlsValue & {
   localId: string;
   label: string;
   description: string;
@@ -64,6 +68,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
     },
   ]);
   const [vendors, setVendors] = useState<DraftVendor[]>([]);
+  const [registrationQuestions, setRegistrationQuestions] = useState<RegistrationQuestion[]>([]);
 
   const selectedKeys = useMemo(
     () => itinerary.map((item) => item.serviceKey).filter((key): key is string => Boolean(key)),
@@ -123,6 +128,8 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           startsAtLabel: form.get("startsAtLabel"),
           capacity: form.get("capacity"),
           hostDisplayName: form.get("hostDisplayName"),
+          registrationQuestions,
+          waitlistEnabled: form.get("waitlistEnabled") === "on",
           publish: form.get("publish") === "on",
           itinerary: itinerary.map((item) => ({
             serviceKey: item.serviceKey ?? "",
@@ -137,6 +144,9 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             description: tier.description,
             price: tier.price,
             quantityAvailable: tier.quantityAvailable,
+            salesStart: tier.salesStart ?? undefined,
+            salesEnd: tier.salesEnd ?? undefined,
+            requiresApproval: tier.requiresApproval,
           })),
           vendors: vendors
             .filter((vendor) => vendor.displayName.trim())
@@ -244,6 +254,9 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
                   }
                   placeholder="Total Tickets Available"
                 />
+                <TicketControls ticket={tier} onChange={(patch) => setTiers((current) =>
+                  current.map((row) => row.localId === tier.localId ? { ...row, ...patch } : row),
+                )} />
                 {tiers.length > 1 ? (
                   <button
                     type="button"
@@ -268,6 +281,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           >
             Add ticket type
           </Button>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="waitlistEnabled" /> Enable a waitlist</label>
         </section>
 
         <section className="space-y-4 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
@@ -386,6 +400,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           </div>
         </section>
 
+        <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={pending} />
         <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
           <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={pending} />

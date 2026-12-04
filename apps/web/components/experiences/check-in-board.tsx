@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { registrationStatusLabel } from "@/lib/experiences/catalog";
 import { guestListToCsv, type GuestRegistration } from "@/lib/experiences/guest-list";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
 const selectClass = "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
@@ -44,14 +45,18 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function checkIn(id: string) {
+  async function updateGuest(id: string, action: "check-in" | "approve" | "decline") {
     setPendingId(id);
     setError(null);
     try {
-      await requestJson(`/api/experiences/registrations/${id}/check-in`, { method: "POST" }, "We couldn’t check in this guest. Please try again.");
+      const review = action !== "check-in";
+      await requestJson(`/api/experiences/registrations/${id}/${review ? "review" : "check-in"}`, {
+        method: "POST",
+        ...(review ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) } : {}),
+      }, "We couldn’t update this registration. Please try again.");
       router.refresh();
     } catch (err) {
-      setError(requestErrorMessage(err, "We couldn’t check in this guest. Please try again."));
+      setError(requestErrorMessage(err, "We couldn’t update this registration. Please try again."));
     } finally {
       setPendingId(null);
     }
@@ -113,21 +118,32 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
                   <p className="mt-1 text-sm text-slate-500">
                     Marketing consent: {opted.length > 0 ? opted.join(", ") : "none"}
                   </p>
+                  {row.answers.length ? (
+                    <details className="mt-2 text-sm">
+                      <summary className="cursor-pointer">Registration answers</summary>
+                      <dl className="mt-2 space-y-2">
+                        {row.answers.map(({ id, label, answer }) => <div key={id}><dt className="font-medium">{label}</dt><dd className="break-words">{answer}</dd></div>)}
+                      </dl>
+                    </details>
+                  ) : null}
                 </div>
                 {row.status === "attended" ? (
                   <span className="text-sm text-slate-500">Checked in</span>
-                ) : row.status === "cancelled" ? (
-                  <span className="text-sm text-slate-500">Cancelled</span>
-                ) : (
+                ) : canExport && ["pending", "waitlisted"].includes(row.status) ? (
+                  <div className="flex gap-2">
+                    <Button disabled={pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button>
+                    <Button variant="outline" disabled={pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button>
+                  </div>
+                ) : occupiedStatuses.includes(row.status) ? (
                   <button
                     type="button"
                     disabled={pendingId === row.id}
-                    onClick={() => checkIn(row.id)}
+                    onClick={() => updateGuest(row.id, "check-in")}
                     className="rounded-full bg-slate-950 px-4 py-2 text-sm text-[#eef2f6] disabled:opacity-60"
                   >
                     {pendingId === row.id ? "Saving…" : "Check in"}
                   </button>
-                )}
+                ) : null}
               </li>
             );
           })}

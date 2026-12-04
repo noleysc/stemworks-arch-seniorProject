@@ -15,6 +15,8 @@ import { itineraryDraftSchema, resolveItineraryDraft } from "@/lib/experiences/i
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
 import { EVENT_TIME_ZONE, resolveEventStart } from "@/lib/experiences/event-time";
+import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
+import { occupiedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
 
 const dollarToCents = (value: string | number) => {
   const n = typeof value === "number" ? value : Number(String(value).replace(/[^0-9.]/g, ""));
@@ -48,6 +50,8 @@ export const ownerEventSchema = z.object({
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120).default(DEFAULT_HOST_NAME),
   publish: z.boolean().default(false),
+  registrationQuestions: registrationQuestionsSchema.default([]),
+  waitlistEnabled: z.boolean().default(false),
   tiers: z
     .array(
       z.object({
@@ -55,7 +59,7 @@ export const ownerEventSchema = z.object({
         description: z.string().trim().max(160).optional().or(z.literal("")),
         price: z.union([z.string(), z.number()]),
         quantityAvailable: z.coerce.number().int().min(1).max(10_000),
-      }),
+      }).extend(ticketAvailabilitySchema.shape),
     )
     .min(1, "Add at least one ticket type.")
     .superRefine(validateTicketNames),
@@ -94,6 +98,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
     quantityAvailable: tier.quantityAvailable,
     sortOrder: index,
     isActive: true,
+    ...ticketAvailability(tier),
   }));
   const ticketPriceCents = tiers[0]?.priceCents ?? 0;
   const usedKeys = new Set<string>();
@@ -131,6 +136,8 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       disclosureText: disclosureFor(input.hostDisplayName),
       hostDisplayName: input.hostDisplayName,
       coverTone: "ink",
+      registrationQuestions: JSON.stringify(input.registrationQuestions),
+      waitlistEnabled: input.waitlistEnabled,
       vendors: {
         create: hostVendors.map((vendor, index) => ({
           businessKey: uniqueBusinessKey(vendor.displayName),
@@ -168,9 +175,11 @@ export async function cloneOwnerEvent(slug: string) {
       disclosureText: true,
       hostDisplayName: true,
       coverTone: true,
+      registrationQuestions: true,
+      waitlistEnabled: true,
       vendors: { select: { businessKey: true, displayName: true, roleLabel: true, sortOrder: true } },
       tiers: {
-        select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true },
+        select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true, salesStart: true, salesEnd: true, requiresApproval: true },
       },
       itineraryItems: {
         select: {
@@ -256,6 +265,8 @@ export const updateOwnerEventSchema = z.object({
   timeZone: z.string().trim().max(80).optional(),
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120),
+  registrationQuestions: registrationQuestionsSchema.optional(),
+  waitlistEnabled: z.boolean().optional(),
   tiers: z
     .array(
       z.object({
@@ -264,7 +275,7 @@ export const updateOwnerEventSchema = z.object({
         description: z.string().trim().max(160).optional().or(z.literal("")),
         price: z.union([z.string(), z.number()]),
         quantityAvailable: z.coerce.number().int().min(1).max(10_000),
-      }),
+      }).extend(ticketAvailabilitySchema.shape),
     )
     .min(1, "Add at least one ticket type.")
     .superRefine(validateTicketNames),
@@ -287,7 +298,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   const soldByTier = new Map<string, number>();
   for (const registration of event.registrations) {
     if (!registration.tierId) continue;
-    if (registration.status === "cancelled") continue;
+    if (!occupiedStatuses.includes(registration.status)) continue;
     soldByTier.set(
       registration.tierId,
       (soldByTier.get(registration.tierId) ?? 0) + registration.ticketQuantity,
@@ -295,6 +306,8 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   }
 
   const incomingIds = new Set(input.tiers.map((tier) => tier.id).filter(Boolean));
+  if (input.tiers.some(({ id }) => id && !event.tiers.some((tier) => tier.id === id)) ||
+      incomingIds.size !== input.tiers.filter(({ id }) => id).length) throw new PublicError("Choose ticket types from this event.");
   for (const existing of event.tiers) {
     const sold = soldByTier.get(existing.id) ?? 0;
     if (!incomingIds.has(existing.id) && sold > 0) {
@@ -318,6 +331,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   };
 
   const tiersPayload = input.tiers.map((tier, index) => {
+    const previous = event.tiers.find(({ id }) => id === tier.id);
     const priceCents = dollarToCents(tier.price);
     const sold = tier.id ? soldByTier.get(tier.id) ?? 0 : 0;
     if (tier.quantityAvailable < sold) {
@@ -336,6 +350,11 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
       quantityAvailable: tier.quantityAvailable,
       sortOrder: index,
       isActive: true,
+      ...ticketAvailability({
+        salesStart: tier.salesStart ?? previous?.salesStart ?? undefined,
+        salesEnd: tier.salesEnd ?? previous?.salesEnd ?? undefined,
+        requiresApproval: tier.requiresApproval ?? previous?.requiresApproval,
+      }),
     };
   });
 
@@ -357,6 +376,8 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         timeZone,
         capacity: input.capacity,
         hostDisplayName: input.hostDisplayName,
+        registrationQuestions: input.registrationQuestions ? JSON.stringify(input.registrationQuestions) : undefined,
+        waitlistEnabled: input.waitlistEnabled,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },
     });
@@ -383,6 +404,9 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
             quantityAvailable: tier.quantityAvailable,
             sortOrder: tier.sortOrder,
             isActive: true,
+            salesStart: tier.salesStart,
+            salesEnd: tier.salesEnd,
+            requiresApproval: tier.requiresApproval,
           },
         });
       } else {
@@ -396,6 +420,9 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
             quantityAvailable: tier.quantityAvailable,
             sortOrder: tier.sortOrder,
             isActive: true,
+            salesStart: tier.salesStart,
+            salesEnd: tier.salesEnd,
+            requiresApproval: tier.requiresApproval,
           },
         });
       }

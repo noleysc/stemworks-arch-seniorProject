@@ -9,6 +9,7 @@ import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { registrationDetailsSchema, SMS_REMINDER_DISCLOSURE, type RegistrationDetails } from "@/lib/experiences/checkout-input";
 import { validationMessage } from "@/lib/experiences/errors";
+import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
 
 type Vendor = {
   businessKey: string;
@@ -22,23 +23,32 @@ type Tier = {
   description: string;
   priceCents: number;
   remaining: number;
+  saleStatus?: string | null;
+  waitlist?: boolean;
+  requiresApproval?: boolean;
 };
+
+function ticketLimit(tier: Tier) {
+  return tier.saleStatus ? 0 : tier.remaining || (tier.waitlist ? 1 : 0);
+}
 
 export function RsvpForm({
   slug,
   vendors,
   disclosureText,
   tiers,
+  questions = [],
   smsRemindersEnabled = false,
 }: {
   slug: string;
   vendors: Vendor[];
   disclosureText: string;
   tiers: Tier[];
+  questions?: RegistrationQuestion[];
   smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
-  const available = tiers.filter((tier) => tier.remaining > 0);
+  const available = tiers.filter(ticketLimit);
   const [step, setStep] = useState<"details" | "payment">("details");
   const [details, setDetails] = useState<RegistrationDetails | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -46,7 +56,8 @@ export function RsvpForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
-    confirmationCode: string;
+    confirmationCode: string | null;
+    status: "confirmed" | "pending" | "waitlisted";
     amountPaidCents: number;
     ticketQuantity: number;
     tierLabel: string;
@@ -77,7 +88,7 @@ export function RsvpForm({
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     setError(null);
-    if (!selected || selected.remaining < quantity) {
+    if (!selected || ticketLimit(selected) < quantity) {
       setError("There aren’t enough tickets left for that quantity. Please review your tickets.");
       setStep("details");
       return;
@@ -97,6 +108,7 @@ export function RsvpForm({
         networkOptIn: formData.get("networkOptIn") === "on",
         vendorOptIns: optIns,
         smsReminder: formData.get("smsReminder") === "on",
+        answers: Object.fromEntries(questions.map(({ id }) => [id, String(formData.get(id) ?? "")])),
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));
@@ -136,6 +148,7 @@ export function RsvpForm({
         ? "We couldn’t complete your ticket purchase. Check your payment status or contact the organizer before trying again."
         : "We couldn’t confirm your free tickets. Check your registration with the organizer before trying again.");
       setReceipt({
+        status: payload.status,
         confirmationCode: payload.confirmationCode,
         amountPaidCents: payload.amountPaidCents,
         ticketQuantity: payload.ticketQuantity,
@@ -152,6 +165,12 @@ export function RsvpForm({
   }
 
   if (receipt) {
+    if (receipt.status !== "confirmed") return (
+      <div className="rounded-3xl bg-white p-6 text-slate-950">
+        <h2 className="font-display text-3xl">{receipt.status === "waitlisted" ? "You joined the waitlist" : "Registration pending approval"}</h2>
+        <p className="mt-3 text-sm">Your tickets are not confirmed yet. We’ll email your ticket if the host approves your request.</p>
+      </div>
+    );
     return (
       <div className="rounded-[1.75rem] border border-white/15 bg-white p-6 text-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
         <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-slate-500">You are in</p>
@@ -192,7 +211,7 @@ export function RsvpForm({
         <legend className="sr-only">Guest details and consent</legend>
       <div className="space-y-2">
         {tiers.map((tier) => {
-          const soldOut = tier.remaining <= 0;
+          const soldOut = !ticketLimit(tier);
           const active = tier.key === tierKey;
           return (
             <button
@@ -201,7 +220,7 @@ export function RsvpForm({
               disabled={soldOut}
               onClick={() => {
                 setTierKey(tier.key);
-                setQuantity((current) => Math.min(current, tier.remaining));
+                setQuantity((current) => Math.min(current, ticketLimit(tier)));
               }}
               className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
                 active
@@ -212,7 +231,7 @@ export function RsvpForm({
               <span>
                 <span className="block font-medium">{tier.label}</span>
                 <span className={`block text-sm ${active ? "" : "text-slate-600"}`}>
-                  {soldOut ? "Sold out" : tier.description}
+                  {tier.saleStatus ?? (soldOut ? "Sold out" : tier.remaining === 0 ? "Waitlist" : tier.requiresApproval ? "Approval required" : tier.description)}
                 </span>
               </span>
               <span className="whitespace-nowrap font-medium">{formatTicketPrice(tier.priceCents)}</span>
@@ -230,7 +249,7 @@ export function RsvpForm({
             onChange={(event) => setQuantity(Number(event.target.value))}
             className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2 outline-none focus:border-slate-500"
           >
-            {Array.from({ length: Math.min(8, selected?.remaining || 1) }, (_, index) => index + 1).map((n) => (
+            {Array.from({ length: Math.min(8, (selected && ticketLimit(selected)) || 1) }, (_, index) => index + 1).map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
@@ -240,6 +259,16 @@ export function RsvpForm({
         <Field label="Email" name="email" type="email" required autoComplete="email" />
         <Field label="Phone" name="phone" type="tel" required autoComplete="tel" placeholder="239-555-0100" />
       </div>
+
+      {questions.map(({ id, label, required, options }) => options.length ? (
+        <label key={id} className="block space-y-1 text-sm">
+          <span>{label}{required ? " (required)" : ""}</span>
+          <select name={id} required={required} defaultValue="" className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2">
+            <option value="">Choose an option</option>
+            {options.map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </label>
+      ) : <Field key={id} name={id} label={label} required={required} />)}
 
       <Field label="A note for the wall (optional)" name="guestNote" placeholder="Saving my spot" />
 

@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/db";
 import { getPrimaryEvent } from "@/lib/experiences/events";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 
 export type EventScorecard = {
   eventId: string;
@@ -39,7 +40,7 @@ export async function eventScorecard(slug?: string): Promise<EventScorecard | nu
   });
   if (!event) return null;
 
-  const active = event.registrations.filter((reg) => reg.status !== "cancelled");
+  const active = event.registrations.filter((reg) => occupiedStatuses.includes(reg.status));
   const attended = active.filter((reg) => reg.status === "attended");
   const ticketsSold = active.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
   const ticketRevenueCents = active.reduce((sum, reg) => sum + reg.amountPaidCents, 0);
