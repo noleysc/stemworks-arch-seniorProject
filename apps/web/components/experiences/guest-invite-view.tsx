@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { RsvpForm } from "@/components/experiences/rsvp-form";
+import Image from "next/image";
 import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-theme";
 import { formatEventWhen, formatTimeZone } from "@/lib/dates";
 import type { SpaAppearance } from "@/lib/experiences/appearance-theme";
@@ -61,6 +62,9 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
           ) : null}
 
           <div className="space-y-4">
+            {event.coverImageUrl ? (
+              <Image src={event.coverImageUrl} alt="" width={800} height={480} unoptimized className="max-h-96 w-full rounded-3xl object-cover" />
+            ) : null}
             <SpaBrandMark appearance={appearance} label={`Hosted by ${hostName}`} />
             <h1
               className="max-w-xl text-5xl leading-[0.95] sm:text-7xl"

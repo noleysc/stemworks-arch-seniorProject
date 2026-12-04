@@ -58,6 +58,9 @@ export type ExperienceEventRecord = {
   hostDisplayName: string;
   registrationQuestions: RegistrationQuestion[];
   waitlistEnabled: boolean;
+  coverImageUrl: string | null;
+  eventVisibility: string;
+  confirmationMessage: string | null;
   registeredCount: number;
   ticketCount: number;
   attendedCount: number;
@@ -208,6 +211,9 @@ function toRecord(row: {
   hostDisplayName: string;
   registrationQuestions: string | null;
   waitlistEnabled: boolean;
+  coverImageUrl: string | null;
+  eventVisibility: string;
+  confirmationMessage: string | null;
   vendors: { id: string; businessKey: string; displayName: string; roleLabel: string; sortOrder: number }[];
   tiers: {
     id: string;
@@ -271,6 +277,9 @@ function toRecord(row: {
     hostDisplayName: row.hostDisplayName,
     registrationQuestions: readRegistrationQuestions(row.registrationQuestions),
     waitlistEnabled: row.waitlistEnabled,
+    coverImageUrl: row.coverImageUrl,
+    eventVisibility: row.eventVisibility,
+    confirmationMessage: row.confirmationMessage,
     registeredCount: active.length,
     ticketCount,
     attendedCount: attended.length,

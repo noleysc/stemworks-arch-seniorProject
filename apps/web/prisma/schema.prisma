@@ -416,6 +416,9 @@ model ExperienceEvent {
   registrationQuestions String?
   waitlistEnabled  Boolean @default(false)
   promoCodes       String?
+  coverImageUrl    String?
+  eventVisibility  String @default("unlisted")
+  confirmationMessage String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   vendors          EventVendor[]

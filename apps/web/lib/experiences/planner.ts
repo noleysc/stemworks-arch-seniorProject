@@ -25,6 +25,11 @@ const endFields = {
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).optional(),
 };
+const guestPageFields = {
+  coverImageUrl: z.string().trim().max(500).regex(/^https:\/\/[^\s]+$/i, "Use an HTTPS cover image link.").or(z.literal("")).optional(),
+  eventVisibility: z.enum(["public", "unlisted"]).optional(),
+  confirmationMessage: z.string().trim().max(1200).optional(),
+};
 
 const dollarToCents = (value: string | number) => {
   const n = typeof value === "number" ? value : Number(String(value).replace(/[^0-9.]/g, ""));
@@ -56,6 +61,7 @@ export const ownerEventSchema = z.object({
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
   timeZone: z.string().trim().max(80).default(EVENT_TIME_ZONE),
   ...endFields,
+  ...guestPageFields,
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120).default(DEFAULT_HOST_NAME),
   publish: z.boolean().default(false),
@@ -154,6 +160,9 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>, de
       registrationQuestions: JSON.stringify(input.registrationQuestions),
       waitlistEnabled: input.waitlistEnabled,
       promoCodes: JSON.stringify(input.promoCodes),
+      coverImageUrl: input.coverImageUrl || null,
+      eventVisibility: input.eventVisibility,
+      confirmationMessage: input.confirmationMessage || null,
       vendors: {
         create: hostVendors.map((vendor, index) => ({
           businessKey: uniqueBusinessKey(vendor.displayName),
@@ -196,6 +205,9 @@ export async function cloneOwnerEvent(slug: string, desk?: EventDesk) {
       registrationQuestions: true,
       waitlistEnabled: true,
       promoCodes: true,
+      coverImageUrl: true,
+      eventVisibility: true,
+      confirmationMessage: true,
       vendors: { select: { businessKey: true, displayName: true, roleLabel: true, sortOrder: true } },
       tiers: {
         select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true, salesStart: true, salesEnd: true, requiresApproval: true },
@@ -291,6 +303,7 @@ export const updateOwnerEventSchema = z.object({
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
   timeZone: z.string().trim().max(80).optional(),
   ...endFields,
+  ...guestPageFields,
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120),
   registrationQuestions: registrationQuestionsSchema.optional(),
@@ -411,6 +424,9 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         registrationQuestions: input.registrationQuestions ? JSON.stringify(input.registrationQuestions) : undefined,
         waitlistEnabled: input.waitlistEnabled,
         promoCodes: input.promoCodes ? JSON.stringify(input.promoCodes) : undefined,
+        coverImageUrl: input.coverImageUrl === undefined ? undefined : input.coverImageUrl || null,
+        eventVisibility: input.eventVisibility,
+        confirmationMessage: input.confirmationMessage === undefined ? undefined : input.confirmationMessage || null,
         calendarRevision: calendarChanged ? { increment: 1 } : undefined,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },

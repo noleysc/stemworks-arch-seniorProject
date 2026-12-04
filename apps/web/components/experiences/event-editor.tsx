@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { SpaMenuPicker } from "@/components/experiences/spa-menu-picker";
 import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
 import { PromoEditor } from "@/components/experiences/promo-editor";
+import { EventPageSettings } from "@/components/experiences/event-page-settings";
 import type { EventPromo } from "@/lib/experiences/event-promo";
 import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ExperienceEventRecord } from "@/lib/experiences/events";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
-import { eventTimeInput } from "@/lib/experiences/event-time";
+import { EVENT_TIME_ZONE, eventTimeInput } from "@/lib/experiences/event-time";
 import { EVENT_DESKS, eventApi } from "@/lib/experiences/event-desks";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL, type SpaService } from "@/lib/experiences/spa-menu";
 
@@ -62,6 +63,10 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
   const [registrationQuestions, setRegistrationQuestions] = useState(event.registrationQuestions);
   const [promoCodes, setPromoCodes] = useState(promos);
   const [waitlistEnabled, setWaitlistEnabled] = useState(event.waitlistEnabled);
+  const [guestPage, setGuestPage] = useState({
+    timeZone: event.timeZone ?? EVENT_TIME_ZONE, coverImageUrl: event.coverImageUrl ?? "",
+    eventVisibility: event.eventVisibility, confirmationMessage: event.confirmationMessage ?? "",
+  });
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
       localId: tier.id,
@@ -158,6 +163,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
           registrationQuestions,
           promoCodes: canClone ? promoCodes : undefined,
           waitlistEnabled,
+          ...guestPage,
           tiers: tiers.map((tier) => ({
             id: tier.id,
             label: tier.label,
@@ -438,6 +444,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
           </section>
 
           <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={cancelled || pendingKey !== null} />
+          <EventPageSettings value={guestPage} onChange={setGuestPage} disabled={cancelled || pendingKey !== null} />
           {canClone ? <PromoEditor promos={promoCodes} onChange={setPromoCodes} disabled={cancelled || pendingKey !== null} /> : null}
           <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             {!cancelled ? (

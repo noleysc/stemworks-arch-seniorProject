@@ -34,6 +34,7 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
             · Events · prefix {venture.prefixCode}
           </p>
           <h1 className="mt-2 font-display text-4xl leading-tight text-slate-950">Events</h1>
+          <Link href={`/e/calendar/${desk}`} className="mt-2 inline-block text-sm underline underline-offset-4">View public event calendar</Link>
         </div>
         {canCreate ? (
           <Link

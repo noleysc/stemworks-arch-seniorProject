@@ -4,6 +4,8 @@
 
 import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
 import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
+import { EventPageSettings } from "@/components/experiences/event-page-settings";
+import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
 
@@ -71,6 +73,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
   ]);
   const [vendors, setVendors] = useState<DraftVendor[]>([]);
   const [registrationQuestions, setRegistrationQuestions] = useState<RegistrationQuestion[]>([]);
+  const [guestPage, setGuestPage] = useState({ timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "" });
 
   const selectedKeys = useMemo(
     () => itinerary.map((item) => item.serviceKey).filter((key): key is string => Boolean(key)),
@@ -133,6 +136,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
           capacity: form.get("capacity"),
           hostDisplayName: form.get("hostDisplayName"),
           registrationQuestions,
+          ...guestPage,
           waitlistEnabled: form.get("waitlistEnabled") === "on",
           publish: form.get("publish") === "on",
           itinerary: itinerary.map((item) => ({
@@ -193,7 +197,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
               <Input id="startsOn" name="startsOn" type="date" required />
             </Field>
             <TimePicker id="startsAtLabel" name="startsAtLabel" disabled={pending} />
-            <p className="text-sm text-slate-600">Event times use Eastern Time.</p>
+            <p className="text-sm text-slate-600">Event times use {guestPage.timeZone}.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="End date (optional)" htmlFor="endsOn"><Input id="endsOn" name="endsOn" type="date" /></Field>
@@ -409,6 +413,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
         </section>
 
         <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={pending} />
+        <EventPageSettings value={guestPage} onChange={setGuestPage} disabled={pending} />
         {config.spa ? <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
           <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={pending} />

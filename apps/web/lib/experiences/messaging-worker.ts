@@ -129,7 +129,7 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     return { email: {
       senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
       subject: `${heading}: ${event.title.replace(/[\r\n]/g, " ")}`,
-      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}`,
+      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}${!update && event.confirmationMessage ? `\n\n${event.confirmationMessage}` : ""}`,
       icalEvent: calendarInvite(event, link, event.updatedAt, config.from, row.guest.email, cancelled),
       ticketCode: cancelled ? undefined : row.confirmationCode,
     } };
