@@ -425,6 +425,7 @@ model ExperienceEvent {
   tiers            TicketTier[]
   itineraryItems   EventItineraryItem[]
   registrations    EventRegistration[]
+  mail              EventMail[]
 
   @@index([ventureId, startsOn])
   @@index([startsAt])
@@ -607,6 +608,22 @@ model MarketingCampaign {
   @@index([ventureId, businessKey, createdAt])
 }
 
+model EventMail {
+  id          String           @id
+  eventId     String
+  event       ExperienceEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind        String
+  subject     String
+  body        String
+  sendAt      DateTime
+  audience    String?
+  tierId      String?
+  createdAt   DateTime         @default(now())
+  messages    OutboundMessage[]
+
+  @@index([eventId, createdAt])
+}
+
 model OutboundMessage {
   id             String             @id @default(cuid())
   dedupeKey      String             @unique
@@ -615,6 +632,9 @@ model OutboundMessage {
   registration   EventRegistration? @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   campaignId     String?
   campaign       MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  eventMailId    String?
+  eventMail      EventMail?         @relation(fields: [eventMailId], references: [id], onDelete: Cascade)
+  recipientEmail String?
   contactId      String?
   status         String             @default("queued")
   attempts       Int                @default(0)
@@ -627,4 +647,5 @@ model OutboundMessage {
   @@index([status, nextAttemptAt])
   @@index([registrationId, kind])
   @@index([campaignId])
+  @@index([eventMailId])
 }

@@ -88,6 +88,27 @@ export function marketingAudience(ventureId: string, businessKey: string) {
 }
 
 async function render(job: OutboundMessage, config: Config, ventureId: string, now: Date, desk: EventDesk) {
+  if (job.kind === "event_mail") {
+    const mail = job.eventMailId && await prisma.eventMail.findUnique({
+      where: { id: job.eventMailId, event: { ventureId } },
+      include: { event: { select: { id: true, title: true, slug: true, status: true } } },
+    });
+    if (!mail || !["open", "full", "completed"].includes(mail.event.status)) return null;
+    if (mail.kind === "invite" && mail.event.status === "completed") return null;
+    const registration = job.registrationId ? await prisma.eventRegistration.findFirst({
+      where: {
+        id: job.registrationId, eventId: mail.eventId, tierId: mail.tierId ?? undefined,
+        status: { in: mail.audience && mail.audience !== "confirmed" ? [mail.audience] : ["confirmed", "attended"] },
+      },
+      select: { guest: { select: { email: true } } },
+    }) : null;
+    const to = registration?.guest.email ?? job.recipientEmail;
+    if (!to) return null;
+    return { email: {
+      senderName: EVENT_DESKS[desk].name, to: [to], subject: mail.subject,
+      text: `${mail.body}\n\n${mail.event.title}\n${config.origin}/e/${encodeURIComponent(mail.event.slug)}`,
+    } };
+  }
   if (job.kind === "campaign_email") {
     const campaign = job.campaignId && await prisma.marketingCampaign.findUnique({ where: { id: job.campaignId } });
     if (!campaign || campaign.ventureId !== ventureId || !job.contactId) return null;
@@ -234,7 +255,10 @@ function finish(job: OutboundMessage, now: Date, lastError: string, retryable: b
 export async function runMessagingJob(config: Config, clock = () => new Date(), desk: EventDesk = DEFAULT_EVENT_DESK) {
   const venture = await eventVenture(desk);
   const now = clock();
-  const scope = { OR: [{ registration: { event: { ventureId: venture.id } } }, { campaign: { ventureId: venture.id } }] };
+  const scope = { OR: [
+    { registration: { event: { ventureId: venture.id } } }, { campaign: { ventureId: venture.id } },
+    { eventMail: { event: { ventureId: venture.id } } },
+  ] };
   await discover(venture.id, now, Boolean(smsConfig(desk)));
   if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { ...scope, status: "sending", nextAttemptAt: { lte: now },
     kind: { notIn: ["reminder_sms", TICKET_EMAIL, "event_update"] }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
