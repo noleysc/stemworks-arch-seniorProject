@@ -56,8 +56,8 @@ export async function EventGuestsDesk({ desk, slug }: { desk: EventDesk; slug?: 
         {(event.status === "open" || event.status === "full") && (
           <p className="mt-2 text-sm">
             Event page:{" "}
-            <Link className="underline underline-offset-4" href={`/e/${event.slug}`}>
-              /e/{event.slug}
+            <Link className="underline underline-offset-4" href={`/e/${event.publicSlug ?? event.slug}`}>
+              /e/{event.publicSlug ?? event.slug}
             </Link>
           </p>
         )}

@@ -20,7 +20,7 @@ export default async function PublicCalendar({ params }: { params: { desk: strin
         {events.map((event) => (
           <li key={event.id} className="space-y-1 py-4">
             <p className="text-sm text-slate-600">{formatEventWhen(event.startsOn, event.startsAtLabel)}</p>
-            <Link className="font-display text-2xl hover:underline" href={`/e/${event.slug}`}>{event.title}</Link>
+            <Link className="font-display text-2xl hover:underline" href={`/e/${event.publicSlug ?? event.slug}`}>{event.title}</Link>
             <p className="text-sm">{event.location}</p>
           </li>
         ))}

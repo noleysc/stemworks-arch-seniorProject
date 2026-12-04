@@ -46,7 +46,7 @@ export async function ExperienceEditorPage({ desk, slug }: { desk: EventDesk; sl
           {event.tiers.length === 1 ? "type" : "types"} · {event.ticketCount} sold
         </p>
       </div>
-      <ShareInviteLink slug={event.slug} published={published} />
+      <ShareInviteLink slug={event.publicSlug ?? event.slug} published={published} />
       {owner ? <EventEditor
         key={`${event.slug}-${event.status}-${event.title}-${event.tiers.map((t) => `${t.id}:${t.quantityAvailable}:${t.priceCents}`).join("|")}`}
         event={event}

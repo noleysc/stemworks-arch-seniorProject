@@ -48,7 +48,7 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
       {needsSignIn && <p className="text-sm text-slate-700"><Link href={config.spa ? "/vendor/marketing" : "/vendor/marketing?desk=jade"} className="underline">Sign in with your staff account</Link> before creating or changing events.</p>}
 
       {latest ? (
-        <ShareInviteLink slug={latest.slug} published={latestPublished} />
+        <ShareInviteLink slug={latest.publicSlug ?? latest.slug} published={latestPublished} />
       ) : (
         <section className="rounded-3xl border border-dashed border-slate-900/15 bg-white/70 p-8">
           <h2 className="font-display text-2xl">No events yet</h2>
@@ -97,7 +97,7 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
                 </Link>
                 {published ? (
                   <Link
-                    href={`/e/${event.slug}`}
+                    href={`/e/${event.publicSlug ?? event.slug}`}
                     className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
                     target="_blank"
                   >

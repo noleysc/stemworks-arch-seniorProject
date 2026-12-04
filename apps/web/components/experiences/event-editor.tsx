@@ -68,7 +68,7 @@ export function EventEditor({ event, canClone, promos, unlockCodes }: {
   const [guestPage, setGuestPage] = useState({
     timeZone: event.timeZone ?? EVENT_TIME_ZONE, coverImageUrl: event.coverImageUrl ?? "",
     eventVisibility: event.eventVisibility, confirmationMessage: event.confirmationMessage ?? "",
-    pageTheme: event.pageTheme ?? "",
+    pageTheme: event.pageTheme ?? "", publicSlug: event.publicSlug ?? "",
   });
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
@@ -257,7 +257,7 @@ export function EventEditor({ event, canClone, promos, unlockCodes }: {
         </Link>
         {published ? (
           <Link
-            href={`/e/${event.slug}`}
+            href={`/e/${event.publicSlug ?? event.slug}`}
             className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
             target="_blank"
           >

@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 import { SURFACE_STYLES } from "@/lib/experiences/appearance-theme";
 
-type Settings = { timeZone: string; coverImageUrl: string; eventVisibility: string; confirmationMessage: string; pageTheme: string };
+type Settings = { timeZone: string; coverImageUrl: string; eventVisibility: string; confirmationMessage: string; pageTheme: string; publicSlug: string };
 
 export function EventPageSettings({ value, onChange, disabled }: {
   value: Settings; onChange: (value: Settings) => void; disabled?: boolean;
@@ -30,6 +30,11 @@ export function EventPageSettings({ value, onChange, disabled }: {
       </div>
       <label className="grid gap-1 text-sm">Cover image URL (optional)
         <Input type="url" value={value.coverImageUrl} maxLength={500} onChange={(event) => onChange({ ...value, coverImageUrl: event.target.value })} />
+      </label>
+      <label className="grid gap-1 text-sm">Custom public URL (optional)
+        <span className="flex items-center gap-1"><span>/e/</span>
+          <Input value={value.publicSlug} maxLength={64} onChange={(event) => onChange({ ...value, publicSlug: event.target.value })} />
+        </span>
       </label>
       <label className="grid gap-1 text-sm">Page theme
         <select value={value.pageTheme} onChange={(event) => onChange({ ...value, pageTheme: event.target.value })}

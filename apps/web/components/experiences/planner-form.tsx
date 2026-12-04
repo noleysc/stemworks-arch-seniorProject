@@ -74,7 +74,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAUL
   const [vendors, setVendors] = useState<DraftVendor[]>([]);
   const [registrationQuestions, setRegistrationQuestions] = useState<RegistrationQuestion[]>([]);
   const [guestPage, setGuestPage] = useState({
-    timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "", pageTheme: "",
+    timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "", pageTheme: "", publicSlug: "",
   });
 
   const selectedKeys = useMemo(

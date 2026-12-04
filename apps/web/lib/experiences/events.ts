@@ -43,6 +43,7 @@ export type ItineraryBlock = {
 export type ExperienceEventRecord = {
   id: string;
   slug: string;
+  publicSlug: string | null;
   title: string;
   summary: string;
   location: string;
@@ -118,6 +119,15 @@ export async function listExperienceEvents(desk?: EventDesk): Promise<Experience
     orderBy: [{ startsOn: "asc" }],
   });
   return rows.map(toRecord);
+}
+
+export async function getPublicEvent(slug: string): Promise<ExperienceEventRecord | null> {
+  const row = await prisma.experienceEvent.findUnique({ where: { slug }, include: eventInclude })
+    ?? await prisma.experienceEvent.findUnique({
+    where: { publicSlug: slug },
+    include: eventInclude,
+  });
+  return row && ["open", "full"].includes(row.status) ? toRecord(row) : null;
 }
 
 export async function getPrimaryEvent(desk?: EventDesk): Promise<ExperienceEventRecord | null> {
@@ -203,6 +213,7 @@ function toRecord(row: {
   venture: { key: string };
   id: string;
   slug: string;
+  publicSlug: string | null;
   title: string;
   summary: string;
   location: string;
@@ -266,6 +277,7 @@ function toRecord(row: {
   return {
     id: row.id,
     slug: row.slug,
+    publicSlug: row.publicSlug,
     title: row.title,
     summary: row.summary,
     location: row.location,

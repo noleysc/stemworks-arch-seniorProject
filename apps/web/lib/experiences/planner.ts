@@ -31,6 +31,7 @@ const guestPageFields = {
   eventVisibility: z.enum(["public", "unlisted"]).optional(),
   confirmationMessage: z.string().trim().max(1200).optional(),
   pageTheme: z.enum(["", "ink", "warm", "light"]).optional(),
+  publicSlug: z.string().trim().toLowerCase().regex(/^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/, "Use letters, numbers, and single hyphens in the event URL.").max(64).optional(),
 };
 
 const dollarToCents = (value: string | number) => {
@@ -96,11 +97,20 @@ export async function uniqueSlug(title: string) {
   const base = slugifyTitle(title);
   let slug = base;
   let n = 2;
-  while (await prisma.experienceEvent.findUnique({ where: { slug } })) {
+  while (await prisma.experienceEvent.findFirst({ where: { OR: [{ slug }, { publicSlug: slug }] } })) {
     slug = `${base}-${n}`;
     n += 1;
   }
   return slug;
+}
+
+async function availablePublicSlug(value: string | undefined, eventId?: string) {
+  if (!value) return value === "" ? null : undefined;
+  if (["ticket", "calendar"].includes(value) || await prisma.experienceEvent.findFirst({
+    where: { id: eventId ? { not: eventId } : undefined, OR: [{ slug: value }, { publicSlug: value }] },
+    select: { id: true },
+  })) throw new PublicError("That public event URL is already in use.", 409);
+  return value;
 }
 
 export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>, desk: EventDesk = DEFAULT_EVENT_DESK) {
@@ -145,6 +155,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>, de
     data: {
       ventureId: venture.id,
       slug,
+      publicSlug: input.publicSlug === slug ? null : await availablePublicSlug(input.publicSlug),
       title: input.title,
       summary: input.summary,
       location: input.location,
@@ -338,6 +349,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
   if (event.status === "cancelled") throw new PublicError("Cancelled events cannot be edited.");
+  const publicSlug = input.publicSlug === event.slug ? null : await availablePublicSlug(input.publicSlug, event.id);
   const timeZone = input.timeZone ?? event.timeZone ?? EVENT_TIME_ZONE;
   const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, timeZone);
   const end = eventEnd(
@@ -435,6 +447,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         eventVisibility: input.eventVisibility,
         confirmationMessage: input.confirmationMessage === undefined ? undefined : input.confirmationMessage || null,
         pageTheme: input.pageTheme === undefined ? undefined : input.pageTheme || null,
+        publicSlug,
         calendarRevision: calendarChanged ? { increment: 1 } : undefined,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },

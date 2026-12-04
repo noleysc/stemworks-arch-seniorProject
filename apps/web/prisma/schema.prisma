@@ -396,6 +396,7 @@ model ExperienceEvent {
   ventureId        String
   venture          Venture  @relation(fields: [ventureId], references: [id])
   slug             String   @unique
+  publicSlug       String?  @unique
   title            String
   summary          String
   location         String
