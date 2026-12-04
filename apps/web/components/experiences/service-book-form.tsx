@@ -24,9 +24,20 @@ const TIME_OPTIONS = APPOINTMENT_TIME_OPTIONS;
 const LOOP_ROTATE_MS = 7000;
 const LOOP_RESET_MS = 12000;
 
-export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
+export function ServiceBookForm({
+  loop = false,
+  minDate: minDateProp,
+  showIcons = true,
+  showDetails = false,
+}: {
+  loop?: boolean;
+  /** Earliest bookable day (business-local YYYY-MM-DD). */
+  minDate?: string;
+  showIcons?: boolean;
+  showDetails?: boolean;
+}) {
   const groups = useMemo(() => spaServicesByCategory(), []);
-  const minDate = useMemo(() => businessToday(), []);
+  const minDate = minDateProp ?? businessToday();
   const [appointmentOn, setAppointmentOn] = useState("");
   const bookable = useMemo(
     () => bookableSpaServicesForDate(appointmentOn || null),
@@ -222,6 +233,8 @@ export function ServiceBookForm({ loop = false }: { loop?: boolean }) {
                       key={service.key}
                       service={service}
                       selected={service.key === selected?.key}
+                      showIcon={showIcons}
+                      showDetail={showDetails}
                       onSelect={() => {
                         setServiceKey(service.key);
                         setPauseRotate(true);
@@ -355,10 +368,14 @@ function ServiceOption({
   service,
   selected,
   onSelect,
+  showIcon = true,
+  showDetail = false,
 }: {
   service: SpaService;
   selected: boolean;
   onSelect: () => void;
+  showIcon?: boolean;
+  showDetail?: boolean;
 }) {
   return (
     <button
@@ -371,13 +388,13 @@ function ServiceOption({
       }`}
     >
       <p className={`font-semibold ${selected ? "text-white" : "text-slate-950"}`}>
-        {service.emoji ? `${service.emoji} ` : ""}
+        {service.emoji && showIcon ? `${service.emoji} ` : ""}
         {service.title}
       </p>
       <p className={`mt-1 text-sm ${selected ? "text-slate-200" : "text-slate-700"}`}>
         {[formatDuration(service.durationMinutes), formatMenuPrice(service.menuPriceCents)].filter(Boolean).join(" · ")}
       </p>
-      {selected && service.detail ? (
+      {(selected || showDetail) && service.detail ? (
         <p className={`mt-2 text-sm leading-5 ${selected ? "text-slate-200" : "text-slate-700"}`}>{service.detail}</p>
       ) : null}
     </button>
