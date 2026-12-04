@@ -1,6 +1,7 @@
 # Pampered Soul Messaging
 
-- The worker emails confirmed registrants once, starting **24 hours before the event** (including sold-out events). If they book inside that window, the next worker run sends a ticket confirmation with the event details instead. Pending sends use the current start date/time, location, and status. An already accepted reminder is not resent after an edit.
+- When Gmail is configured, checkout automatically sends a ticket email after a free registration is confirmed or payment succeeds. The email includes the confirmation code, ticket details, and event information, regardless of marketing consent. The on-screen receipt still works if Gmail delivery fails.
+- The worker sends a reminder **24 hours before the event** (including sold-out events). Guests who book inside that window receive just their ticket email. For registrations without a ticket email queued at checkout, the worker still sends the original late-booking confirmation. Pending sends use the current start date/time, location, and status. An already accepted reminder is not resent after an edit.
 - Vendors sign in at `/vendor/marketing`, compose and preview a plain-text email, and send to their own subscribed contacts. The worker rechecks consent before each send. Email offers both a visible unsubscribe link and inbox one-click unsubscribe; only that vendor’s marketing is affected.
 - SMS is optional. When enabled, early registrants can explicitly request one event reminder text at checkout. Vendor marketing remains email only.
 
@@ -18,7 +19,7 @@ Event reminders and campaigns use one shared Gmail account. Campaigns show the b
    npx next dev -H 127.0.0.1 -p 43123
    ```
 
-3. Before adding the Gmail password, sign in as the Pampered Soul demo owner at `http://localhost:43123/login`. Create a published event with a free ticket for **tomorrow, 10–15 minutes later than the current Eastern time**. Register with your test inboxes before the 24-hour mark. Keep one registration without marketing consent to verify it still gets the event email. If testing a vendor campaign, also register a test inbox that opts in to that vendor.
+3. Before adding the Gmail password, sign in as the Pampered Soul demo owner at `http://localhost:43123/login`. Create a published event with a free ticket for **tomorrow, 10–15 minutes later than the current Eastern time**.
 4. Stop the app. Generate two secrets with `node -e "const c=require('node:crypto'); for(let i=0;i<2;i++) console.log(c.randomBytes(32).toString('hex'))"`. Add the following to `apps/web/.env.local` and restart in the original PowerShell window so it reuses the same database:
 
    ```dotenv
@@ -31,14 +32,16 @@ Event reminders and campaigns use one shared Gmail account. Campaigns show the b
    MESSAGING_UNSUBSCRIBE_SECRET="second-generated-secret"
    ```
 
-5. When the email is due, run the job from a second PowerShell window:
+5. Register using a test inbox without opting in to marketing. Check for the ticket email immediately after checkout; no worker command is needed. If testing a vendor campaign, also register a test inbox that opts in to that vendor.
+
+6. To test the 24-hour reminder or a queued campaign locally, run the job from a second PowerShell window when the email is due:
 
    ```powershell
    $jobSecret = Read-Host "Enter MESSAGING_JOB_SECRET"
    Invoke-RestMethod -Method Post -Uri 'http://localhost:43123/api/experiences/messaging/run' -Headers @{ Authorization = "Bearer $jobSecret" }
    ```
 
-6. Check the recipients' inboxes. Local unsubscribe links work on the machine running Stemworks. Check `OutboundMessage` for the result if there is no email. `gmail_auth_failed` means to check the mailbox and App Password; `gmail_send_failed` can indicate an SMTP/network error or provider rejection. A Gmail failure is recorded without automatic retries because SMTP cannot guarantee duplicate prevention after a disconnect.
+7. Check the recipients' inboxes. Local unsubscribe links work on the machine running Stemworks. Check `OutboundMessage` for the result if there is no email. `gmail_auth_failed` means to check the mailbox and App Password; `gmail_send_failed` can indicate an SMTP/network error or provider rejection. A Gmail failure is recorded without automatic retries because SMTP cannot guarantee duplicate prevention after a disconnect.
 
 ### Owner and vendor accounts
 
@@ -52,8 +55,8 @@ Gmail's [sending limits](https://support.google.com/mail/answer/22839) apply. Ke
 
 1. **App/database:** Deploy using a persistent, shared database that the app and the worker route both see. Apply the Prisma schema using the deployment’s database migration process (`npx prisma db push` is sufficient for local SQLite). Do not use a demo database with test registrations for live delivery. New events save a UTC start instant with the Pampered Soul desk’s Eastern time zone. Existing events without an exact start must be reviewed: edit and save their date and start time (`HH:MM AM/PM`) to enroll them. Set `MESSAGING_REQUIRE_AUTH=true` for the live desk.
 2. **Supabase Auth:** Provision verified email/password accounts for Pampered Soul staff and each participating vendor. Put staff Auth user IDs in `MESSAGING_OPERATOR_IDS`. Map vendor Auth user IDs to the event `businessKey`, display name, verified reply-to mailbox, and mailing address in the server-only JSON `MESSAGING_VENDOR_MEMBERSHIPS`. Use a unique business name/key for each vendor and keep it consistent across events. Accounts not in these lists have no live messaging access. Staff sign in at `/vendor/marketing` before managing live events in their usual desk; vendor accounts do not get staff access.
-3. **Resend:** Verify a shared Stemworks sending domain or subdomain using Resend’s DNS records. Create a sending API key and set `RESEND_API_KEY` and `MESSAGING_FROM_EMAIL`. The address should be a bare mailbox on the verified domain. Vendors use that address with their configured display name and reply-to; they do not need individual Resend accounts. Set `MESSAGING_PUBLIC_URL` to the deployed HTTPS app origin and set distinct, high-entropy `MESSAGING_JOB_SECRET` and `MESSAGING_UNSUBSCRIBE_SECRET` values. Keep the unsubscribe secret stable so old links continue to work.
-4. **Scheduler:** Run `POST /api/experiences/messaging/run` every minute with `Authorization: Bearer <MESSAGING_JOB_SECRET>`. Use an authenticated HTTP scheduler such as **Supabase Cron** with `pg_net` (store the bearer secret in Vault). Configure one schedule, monitor failures, and allow at least 45 seconds for the request. Example scheduling SQL after enabling Cron and storing `pampered_messaging_origin` and `pampered_messaging_job_secret` in Vault:
+3. **Gmail:** Use the Gmail settings from the pilot and set `MESSAGING_PUBLIC_URL` to the deployed HTTPS origin. The host must allow outbound SMTP to `smtp.gmail.com:465`. Use distinct, high-entropy `MESSAGING_JOB_SECRET` and `MESSAGING_UNSUBSCRIBE_SECRET` values. Keep the unsubscribe secret stable so old links continue to work.
+4. **Scheduler:** For reminders, campaigns, and ticket emails queued before an interrupted dispatch, run `POST /api/experiences/messaging/run` every minute with `Authorization: Bearer <MESSAGING_JOB_SECRET>`. Use an authenticated HTTP scheduler such as **Supabase Cron** with `pg_net` (store the bearer secret in Vault). Configure one schedule, monitor failures, and allow at least 45 seconds for the request. Example scheduling SQL after enabling Cron and storing `pampered_messaging_origin` and `pampered_messaging_job_secret` in Vault:
 
    ```sql
    select cron.schedule('pampered-soul-messaging', '* * * * *', $$

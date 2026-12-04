@@ -7,9 +7,10 @@ import { resolveEventStart } from "@/lib/experiences/event-time";
 import { createOwnerEvent } from "@/lib/experiences/planner";
 import { submitRsvp } from "@/lib/experiences/rsvp";
 import { marketingAudience, runMessagingJob } from "@/lib/experiences/messaging-worker";
-import { unsubscribeToken } from "@/lib/experiences/messaging-config";
+import { emailConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { resolveCampaignSender, unsubscribeMarketing } from "@/lib/experiences/marketing";
 import { PAMPERED_SOUL_BUSINESS_KEY } from "@/lib/experiences/catalog";
+import { POST as checkout } from "@/app/api/experiences/events/[slug]/rsvp/route";
 
 test("event times account for daylight saving and reject impossible or ambiguous times", () => {
   const zone = "America/New_York";
@@ -18,6 +19,103 @@ test("event times account for daylight saving and reject impossible or ambiguous
   assert.throws(() => resolveEventStart("2026-03-08", "2:30 AM", zone));
   assert.throws(() => resolveEventStart("2026-11-01", "1:30 AM", zone));
   assert.throws(() => resolveEventStart("2026-02-30", "5:00 PM", zone));
+});
+
+test("Gmail sends the ticket from checkout without a worker run or marketing consent", async (t) => {
+  const env = {
+    MESSAGING_EMAIL_PROVIDER: "gmail",
+    GMAIL_SMTP_USER: "tickets@gmail.com",
+    GMAIL_SMTP_APP_PASSWORD: "fakepasswordabcd",
+    MESSAGING_PUBLIC_URL: "https://example.com",
+    MESSAGING_JOB_SECRET: "test-job-secret",
+    MESSAGING_UNSUBSCRIBE_SECRET: "test-unsubscribe-secret",
+    STRIPE_SECRET_KEY: "",
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const config = emailConfig();
+  assert.equal(config?.provider, "gmail");
+  assert.ok(config);
+
+  const id = randomUUID().slice(0, 8);
+  const free = `free-${id}@example.com`;
+  const paid = `paid-${id}@example.com`;
+  const declined = `declined-${id}@example.com`;
+  const unavailable = `smtp-failure-${id}@example.com`;
+  const late = `late-${id}@example.com`;
+  const event = await createOwnerEvent({
+    title: `Automatic ticket test ${id}`, summary: "Messaging test", startsOn: "2045-08-06",
+    startsAtLabel: "5:00 PM", location: "Main lobby", capacity: 12, publish: true,
+    tiers: [
+      { label: "General", quantityAvailable: 6, price: 0 },
+      { label: "VIP", quantityAvailable: 6, price: 20 },
+    ],
+  });
+  t.after(async () => {
+    await prisma.experienceEvent.delete({ where: { id: event.id } });
+    const guest = { email: { in: [free, paid, declined, unavailable, late] } };
+    await prisma.consentAudit.deleteMany({ where: { guest } });
+    await prisma.guestProfile.deleteMany({ where: guest });
+  });
+
+  const sent: { to: { address: string }[]; subject: string; text: string }[] = [];
+  t.mock.method(nodemailer, "createTransport", () => ({
+    async sendMail(message: (typeof sent)[number]) {
+      if (message.to[0].address === unavailable) throw new Error("SMTP unavailable");
+      sent.push(message);
+      return { accepted: message.to.map(({ address }) => address), messageId: `ticket-${sent.length}` };
+    },
+  }));
+  const payment = {
+    cardholderName: "Test Guest", cardNumber: "4242424242424242", expMonth: 12, expYear: 2099, cvc: "123",
+  };
+  const register = (email: string, card?: typeof payment) => checkout(new Request("http://localhost", {
+    method: "POST",
+    body: JSON.stringify({ fullName: "Test Guest", email, phone: "2395550100", ticketQuantity: 2,
+      tierKey: card ? "vip" : "general", payment: card }),
+  }), { params: { slug: event.slug } });
+
+  for (const [email, card, label] of [[free, undefined, "General"], [paid, payment, "VIP"]] as const) {
+    const response = await register(email, card);
+    assert.equal(response.status, 201);
+    const receipt = await response.json();
+    const message = sent.at(-1);
+    assert.ok(message);
+    assert.equal(message.to[0].address, email);
+    assert.match(message.subject, /^Tickets confirmed:/);
+    assert.ok(message.text.includes(`Tickets: 2 × ${label}`));
+    assert.ok(message.text.includes(receipt.confirmationCode));
+    assert.ok(message.text.includes("Main lobby"));
+  }
+  assert.equal((await register(free)).status, 409);
+  assert.equal((await register(declined, { ...payment, cardNumber: "4000000000000002" })).status, 400);
+  const failedDelivery = await register(unavailable);
+  assert.equal(failedDelivery.status, 201);
+  const { registrationId } = await failedDelivery.json();
+  assert.ok(await prisma.outboundMessage.findFirst({
+    where: { registrationId, kind: "ticket_email", status: "failed", lastError: "gmail_send_failed" },
+  }));
+  assert.equal(sent.length, 2);
+
+  const reminderDue = new Date(+event.startsAt! - 86_400_000);
+  await runMessagingJob(config, () => reminderDue);
+  assert.equal(sent.length, 4);
+  assert.ok(sent.slice(2).every(({ subject }) => subject.startsWith("Event reminder:")));
+
+  await prisma.experienceEvent.update({
+    where: { id: event.id },
+    data: { startsAt: new Date(Date.now() + 12 * 60 * 60 * 1000) },
+  });
+  assert.equal((await register(late)).status, 201);
+  assert.equal(sent.length, 5);
+  await runMessagingJob(config);
+  assert.equal(sent.length, 5);
 });
 
 for (const provider of ["resend", "gmail"] as const) test(`${provider}: worker sends once, honors campaign unsubscribe, and leaves operational reminders intact`, async (t) => {

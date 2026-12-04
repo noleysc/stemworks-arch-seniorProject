@@ -9,6 +9,7 @@ import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
@@ -29,7 +30,18 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     },
   });
   if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
-  return purchaseTickets(event, input);
+  const config = emailConfig();
+  const gmail = config?.provider === "gmail" ? config : null;
+  const receipt = await purchaseTickets(event, input, { queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig()) });
+  if (gmail) {
+    try {
+      await sendTicketEmail(receipt.confirmationCode, gmail);
+    } catch {
+      // The saved ticket and queued message are still available if dispatch could not start.
+      console.warn("Ticket email dispatch could not finish. Check the outbound message queue.");
+    }
+  }
+  return receipt;
 }
 
 async function purchaseTickets(
@@ -52,6 +64,7 @@ async function purchaseTickets(
     registrations: { id: string; ticketQuantity: number; tierId: string | null }[];
   },
   input: z.infer<typeof rsvpInputSchema>,
+  messaging: { queueTicketEmail: boolean; smsEnabled: boolean },
 ) {
   if (event.status !== "open") throw new PublicError("Tickets are sold out or closed for this event.", 409);
 
@@ -72,7 +85,7 @@ async function purchaseTickets(
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
-  const smsReminderPhone = input.smsReminder && emailConfig() && smsConfig() ? reminderPhone(phone) : null;
+  const smsReminderPhone = input.smsReminder && messaging.smsEnabled ? reminderPhone(phone) : null;
   const amountDueCents = tier.priceCents * input.ticketQuantity;
 
   const guest = await prisma.guestProfile.upsert({
@@ -114,6 +127,7 @@ async function purchaseTickets(
     existingId: existing?.id ?? null,
     eventId: event.id,
     guestId: guest.id,
+    queueTicketEmail: messaging.queueTicketEmail,
     build: (confirmationCode) => ({
       status: "confirmed" as const,
       partySize: input.ticketQuantity,
@@ -331,6 +345,7 @@ async function saveRegistrationWithUniqueCode(input: {
   existingId: string | null;
   eventId: string;
   guestId: string;
+  queueTicketEmail: boolean;
   build: (confirmationCode: string) => {
     status: "confirmed";
     partySize: number;
@@ -354,7 +369,10 @@ async function saveRegistrationWithUniqueCode(input: {
   let lastError: unknown;
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const confirmationCode = await nextConfirmationCode();
-    const data = input.build(confirmationCode);
+    const data = {
+      ...input.build(confirmationCode),
+      messages: input.queueTicketEmail ? { create: ticketEmail(confirmationCode) } : undefined,
+    };
     try {
       if (input.existingId) {
         return await prisma.eventRegistration.update({

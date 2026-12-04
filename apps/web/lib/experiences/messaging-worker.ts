@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import type { OutboundMessage } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { formatEventWhen, formatTimeZone } from "@/lib/dates";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
 import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
 
 type Config = ReturnType<typeof requireEmailConfig>;
+type GmailConfig = Extract<Config, { provider: "gmail" }>;
+const TICKET_EMAIL = "ticket_email";
 const EVENT_STATUSES = ["open", "full"];
 const MAX_ATTEMPTS = 4;
 const PROVIDER_WINDOW = 23 * 60 * 60 * 1000;
@@ -17,6 +20,18 @@ export function reminderTiming(startsAt: Date, registeredAt: Date) {
   return registeredAt > due ? { kind: "confirmation_email", due: registeredAt } : { kind: "reminder_email", due };
 }
 
+export function ticketEmail(confirmationCode: string) {
+  return { kind: TICKET_EMAIL, dedupeKey: `ticket:${confirmationCode}` };
+}
+
+export async function sendTicketEmail(confirmationCode: string, config: GmailConfig) {
+  const now = new Date();
+  const job = await prisma.outboundMessage.findFirst({
+    where: { ...ticketEmail(confirmationCode), status: "queued", nextAttemptAt: { lte: now } },
+  });
+  if (job) await dispatch(job, config, (await ensurePamperedEvents()).id, now);
+}
+
 async function discover(ventureId: string, now: Date, smsEnabled: boolean) {
   const eligible = {
     status: "confirmed",
@@ -24,16 +39,20 @@ async function discover(ventureId: string, now: Date, smsEnabled: boolean) {
   };
   const registrations = await prisma.eventRegistration.findMany({
     where: { ...eligible, messages: { none: { kind: { in: ["reminder_email", "confirmation_email"] } } } },
-    include: { event: true }, orderBy: { id: "asc" }, take: 150,
+    include: { event: true, messages: { where: { kind: TICKET_EMAIL }, select: { dedupeKey: true } } },
+    orderBy: { id: "asc" }, take: 150,
   });
-  const create = (registrationId: string, kind: string, nextAttemptAt: Date) => prisma.outboundMessage.upsert({
+  const create = (registrationId: string, kind: string, nextAttemptAt: Date, status = "queued") => prisma.outboundMessage.upsert({
     where: { dedupeKey: `${kind === "reminder_sms" ? "sms" : "email"}:${registrationId}` },
-    create: { dedupeKey: `${kind === "reminder_sms" ? "sms" : "email"}:${registrationId}`, registrationId, kind, nextAttemptAt },
+    create: { dedupeKey: `${kind === "reminder_sms" ? "sms" : "email"}:${registrationId}`, registrationId, kind, nextAttemptAt, status },
     update: {},
   });
   for (const row of registrations) {
-    const timing = reminderTiming(row.event.startsAt!, row.createdAt);
-    await create(row.id, timing.kind, timing.due);
+    const timing = reminderTiming(row.event.startsAt!, row.paidAt ?? row.createdAt);
+    const ticketKey = row.confirmationCode ? ticketEmail(row.confirmationCode).dedupeKey : null;
+    const hasTicketEmail = row.messages.some((message) => message.dedupeKey === ticketKey);
+    // Record the discovery so a batch of late registrations cannot block future reminders.
+    await create(row.id, timing.kind, timing.due, hasTicketEmail && timing.kind === "confirmation_email" ? "skipped" : "queued");
   }
   if (!smsEnabled) return;
   const sms = await prisma.eventRegistration.findMany({
@@ -42,7 +61,7 @@ async function discover(ventureId: string, now: Date, smsEnabled: boolean) {
   });
   for (const row of sms) {
     // Late signups receive their event details in the confirmation email only.
-    const timing = reminderTiming(row.event.startsAt!, row.createdAt);
+    const timing = reminderTiming(row.event.startsAt!, row.paidAt ?? row.createdAt);
     if (timing.kind === "reminder_email") await create(row.id, "reminder_sms", timing.due);
     else await prisma.outboundMessage.upsert({
       where: { dedupeKey: `sms:${row.id}` },
@@ -87,15 +106,32 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
   }
   if (!job.registrationId) return null;
   const row = await prisma.eventRegistration.findUnique({
-    where: { id: job.registrationId }, include: { event: true, guest: true },
+    where: { id: job.registrationId }, include: { event: true, guest: true, tier: true },
   });
-  if (!row || row.status !== "confirmed" || row.event.ventureId !== ventureId) return null;
+  if (!row || row.event.ventureId !== ventureId) return null;
   const { event } = row;
+  if (job.kind === TICKET_EMAIL) {
+    if (!["confirmed", "attended"].includes(row.status) || event.status === "cancelled") return null;
+    if (!row.guest.email || !row.confirmationCode || job.dedupeKey !== ticketEmail(row.confirmationCode).dedupeKey) return null;
+    if (config.provider !== "gmail") return { defer: new Date(+now + 60_000) };
+    const when = formatEventWhen(event.startsOn, event.startsAtLabel);
+    const zone = event.timeZone && event.startsAtLabel ? ` (${formatTimeZone(event.timeZone)})` : "";
+    const link = `${config.origin}/e/${encodeURIComponent(event.slug)}`;
+    return { email: {
+      senderName: "The Pampered Soul", to: [row.guest.email],
+      subject: `Tickets confirmed: ${event.title.replace(/[\r\n]/g, " ")}`,
+      text: `Your tickets are confirmed.\n\n${event.title}\n${when}${zone}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}`,
+    } };
+  }
+  if (row.status !== "confirmed") return null;
   if (!event.startsAt || !event.timeZone || +event.startsAt <= +now || event.status === "cancelled") return null;
   if (!EVENT_STATUSES.includes(event.status)) return { defer: new Date(Math.min(+event.startsAt, +now + 15 * 60_000)) };
-  const timing = reminderTiming(event.startsAt, row.createdAt);
+  const timing = reminderTiming(event.startsAt, row.paidAt ?? row.createdAt);
   if (job.kind === "reminder_sms" && timing.kind !== "reminder_email") return null;
   if (+timing.due > +now) return { defer: timing.due };
+  if (timing.kind === "confirmation_email" && row.confirmationCode && await prisma.outboundMessage.findUnique({
+    where: { dedupeKey: ticketEmail(row.confirmationCode).dedupeKey }, select: { id: true },
+  })) return null;
   const when = new Intl.DateTimeFormat("en-US", {
     dateStyle: "full", timeStyle: "short", timeZone: event.timeZone,
   }).format(event.startsAt);
@@ -189,7 +225,7 @@ export async function runMessagingJob(config: Config, clock = () => new Date()) 
   const now = clock();
   await discover(venture.id, now, Boolean(smsConfig()));
   if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now },
-    kind: { not: "reminder_sms" }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
+    kind: { notIn: ["reminder_sms", TICKET_EMAIL] }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
   }, data: { status: "queued" } });
   await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now } },
     data: { status: "failed", lastError: "send_unconfirmed" } });
