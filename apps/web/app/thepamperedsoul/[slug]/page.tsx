@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import { EventEditor } from "@/components/experiences/event-editor";
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
 import { getDemoSession } from "@/lib/auth/session";
+import { prisma } from "@/lib/db";
+import { readPromos } from "@/lib/experiences/event-promo";
 import { formatEventWhen } from "@/lib/dates";
 import { getEventBySlug } from "@/lib/experiences/events";
 
@@ -15,6 +17,9 @@ export default async function ExperienceEditorPage({ params }: { params: { slug:
   const event = await getEventBySlug(params.slug);
   if (!event) notFound();
   const { definition } = getDemoSession();
+  const promos = definition.canEditInvites
+    ? readPromos((await prisma.experienceEvent.findUniqueOrThrow({ where: { id: event.id }, select: { promoCodes: true } })).promoCodes)
+    : [];
   const published = event.status === "open" || event.status === "full";
 
   return (
@@ -37,6 +42,7 @@ export default async function ExperienceEditorPage({ params }: { params: { slug:
         key={`${event.slug}-${event.status}-${event.title}-${event.tiers.map((t) => `${t.id}:${t.quantityAvailable}:${t.priceCents}`).join("|")}`}
         event={event}
         canClone={definition.canEditInvites}
+        promos={promos}
       />
     </div>
   );

@@ -18,6 +18,7 @@ import { EVENT_TIME_ZONE, eventEnd, eventTimeInput, resolveEventStart } from "@/
 import { emailConfig } from "@/lib/experiences/messaging-config";
 import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
 import { occupiedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
+import { eventPromosSchema } from "@/lib/experiences/event-promo";
 
 const endFields = {
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
@@ -59,6 +60,7 @@ export const ownerEventSchema = z.object({
   publish: z.boolean().default(false),
   registrationQuestions: registrationQuestionsSchema.default([]),
   waitlistEnabled: z.boolean().default(false),
+  promoCodes: eventPromosSchema.default([]),
   tiers: z
     .array(
       z.object({
@@ -145,6 +147,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       coverTone: "ink",
       registrationQuestions: JSON.stringify(input.registrationQuestions),
       waitlistEnabled: input.waitlistEnabled,
+      promoCodes: JSON.stringify(input.promoCodes),
       vendors: {
         create: hostVendors.map((vendor, index) => ({
           businessKey: uniqueBusinessKey(vendor.displayName),
@@ -186,6 +189,7 @@ export async function cloneOwnerEvent(slug: string) {
       coverTone: true,
       registrationQuestions: true,
       waitlistEnabled: true,
+      promoCodes: true,
       vendors: { select: { businessKey: true, displayName: true, roleLabel: true, sortOrder: true } },
       tiers: {
         select: { key: true, label: true, description: true, priceCents: true, quantityAvailable: true, sortOrder: true, isActive: true, salesStart: true, salesEnd: true, requiresApproval: true },
@@ -285,6 +289,7 @@ export const updateOwnerEventSchema = z.object({
   hostDisplayName: z.string().trim().min(1).max(120),
   registrationQuestions: registrationQuestionsSchema.optional(),
   waitlistEnabled: z.boolean().optional(),
+  promoCodes: eventPromosSchema.optional(),
   tiers: z
     .array(
       z.object({
@@ -399,6 +404,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         hostDisplayName: input.hostDisplayName,
         registrationQuestions: input.registrationQuestions ? JSON.stringify(input.registrationQuestions) : undefined,
         waitlistEnabled: input.waitlistEnabled,
+        promoCodes: input.promoCodes ? JSON.stringify(input.promoCodes) : undefined,
         calendarRevision: calendarChanged ? { increment: 1 } : undefined,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },

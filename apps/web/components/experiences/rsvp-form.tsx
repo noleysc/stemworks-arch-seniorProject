@@ -67,6 +67,7 @@ export function RsvpForm({
   } | null>(null);
   const [tierKey, setTierKey] = useState(available[0]?.key ?? tiers[0]?.key ?? "general");
   const [quantity, setQuantity] = useState(1);
+  const [quotedTotal, setQuotedTotal] = useState<number | null>(null);
   const [optIns, setOptIns] = useState<Record<string, boolean>>(
     Object.fromEntries(vendors.map((vendor) => [vendor.businessKey, false])),
   );
@@ -75,7 +76,8 @@ export function RsvpForm({
     () => tiers.find((tier) => tier.key === tierKey) ?? tiers[0],
     [tierKey, tiers],
   );
-  const totalCents = (selected?.priceCents ?? 0) * quantity;
+  const subtotalCents = (selected?.priceCents ?? 0) * quantity;
+  const totalCents = step === "payment" ? quotedTotal ?? subtotalCents : subtotalCents;
 
   useEffect(() => {
     if (previousStep.current !== step) {
@@ -96,6 +98,7 @@ export function RsvpForm({
     }
 
     let guestDetails = details;
+    let checkoutTotal = totalCents;
     if (step === "details") {
       const parsed = registrationDetailsSchema.safeParse({
         fullName: String(formData.get("fullName") ?? ""),
@@ -110,6 +113,7 @@ export function RsvpForm({
         vendorOptIns: optIns,
         smsReminder: formData.get("smsReminder") === "on",
         answers: Object.fromEntries(questions.map(({ id }) => [id, String(formData.get(id) ?? "")])),
+        promoCode: String(formData.get("promoCode") ?? "").trim(),
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));
@@ -117,7 +121,24 @@ export function RsvpForm({
       }
       guestDetails = parsed.data;
       setDetails(parsed.data);
-      if (totalCents > 0) {
+      if (guestDetails.promoCode) {
+        const fallback = "We couldn’t apply that promo code.";
+        setPending(true);
+        try {
+          const quote = await requestJson<{ totalCents: number }>(`/api/experiences/events/${slug}/quote`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode }),
+          }, fallback);
+          checkoutTotal = quote.totalCents;
+        } catch (failure) {
+          setError(requestErrorMessage(failure, fallback));
+          return;
+        } finally {
+          setPending(false);
+        }
+      }
+      if (checkoutTotal > 0) {
+        setQuotedTotal(checkoutTotal);
         setStep("payment");
         return;
       }
@@ -133,7 +154,8 @@ export function RsvpForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...guestDetails,
-          ...(totalCents > 0
+          expectedTotalCents: checkoutTotal,
+          ...(checkoutTotal > 0
             ? {
                 payment: {
                   cardholderName: String(formData.get("cardholderName") ?? ""),
@@ -273,6 +295,7 @@ export function RsvpForm({
       ) : <Field key={id} name={id} label={label} required={required} />)}
 
       <Field label="A note for the wall (optional)" name="guestNote" placeholder="Saving my spot" />
+      {subtotalCents > 0 ? <Field label="Promo code (optional)" name="promoCode" /> : null}
 
       {smsRemindersEnabled ? (
         <label className="flex items-start gap-3 text-sm">

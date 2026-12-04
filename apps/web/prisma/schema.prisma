@@ -413,6 +413,7 @@ model ExperienceEvent {
   coverTone        String   @default("slate")
   registrationQuestions String?
   waitlistEnabled  Boolean @default(false)
+  promoCodes       String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   vendors          EventVendor[]
@@ -508,6 +509,7 @@ model EventRegistration {
   smsReminderConsentAt DateTime?
   smsReminderDisclosure String?
   registrationAnswers String?
+  promoCode        String?
   messages         OutboundMessage[]
 
   @@unique([eventId, guestId])

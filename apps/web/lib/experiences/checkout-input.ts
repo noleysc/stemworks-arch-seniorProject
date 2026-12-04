@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { z } from "zod";
+import { checkoutPromoSchema } from "@/lib/experiences/event-promo";
 
 export const SMS_REMINDER_DISCLOSURE = "Text me one reminder for this event. Message and data rates may apply. Reply STOP to opt out.";
 
@@ -26,6 +27,7 @@ export const registrationDetailsSchema = z.object({
   vendorOptIns: z.record(z.string(), z.boolean()).default({}),
   smsReminder: z.boolean().default(false),
   answers: z.record(z.string().uuid(), z.string().trim().max(1200)).default({}),
+  promoCode: checkoutPromoSchema,
 }).refine((value) => !value.smsReminder || reminderPhone(value.phone) !== null, {
   path: ["phone"], message: "Enter a mobile number with its country code for text reminders.",
 });

@@ -13,10 +13,12 @@ import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker
 import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 import { occupiedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
+import { ticketTotal } from "@/lib/experiences/event-promo";
 
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
   payment: cardPaymentSchema.optional(),
+  expectedTotalCents: z.number().int().nonnegative().optional(),
 });
 
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
@@ -58,6 +60,7 @@ async function purchaseTickets(
     registrationQuestions: string | null;
     timeZone: string | null;
     waitlistEnabled: boolean;
+    promoCodes: string | null;
     vendors: { id: string; businessKey: string; displayName: string }[];
     tiers: {
       id: string;
@@ -85,6 +88,10 @@ async function purchaseTickets(
 
   const tier = event.tiers.find((item) => item.key === input.tierKey && item.isActive);
   if (!tier) throw new PublicError("That ticket type is no longer available. Choose another ticket type.", 409);
+  const amountDueCents = ticketTotal(tier.priceCents * input.ticketQuantity, event.promoCodes, input.promoCode);
+  if (input.expectedTotalCents !== undefined && input.expectedTotalCents !== amountDueCents) {
+    throw new PublicError("The ticket price changed. Review your total before trying again.", 409);
+  }
   const saleClosed = saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE);
   if (saleClosed) throw new PublicError(`${saleClosed} for this ticket type.`, 409);
 
@@ -96,15 +103,14 @@ async function purchaseTickets(
   if (input.ticketQuantity > Math.min(event.capacity, tier.quantityAvailable)) {
     throw new PublicError("Choose fewer tickets for this ticket type.", 409);
   }
-  if (soldOut && (!event.waitlistEnabled || tier.priceCents > 0)) {
+  if (soldOut && (!event.waitlistEnabled || amountDueCents > 0)) {
     throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
   }
-  const status = soldOut ? "waitlisted" : tier.requiresApproval && tier.priceCents === 0 ? "pending" : "confirmed";
+  const status = soldOut ? "waitlisted" : tier.requiresApproval && amountDueCents === 0 ? "pending" : "confirmed";
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
   const smsReminderPhone = input.smsReminder && messaging.smsEnabled ? reminderPhone(phone) : null;
-  const amountDueCents = tier.priceCents * input.ticketQuantity;
 
   const guest = await prisma.guestProfile.upsert({
     where: { email },
@@ -165,6 +171,7 @@ async function purchaseTickets(
       notes: emptyToNull(input.notes),
       checkedInAt: null,
       registrationAnswers: JSON.stringify(answers),
+      promoCode: input.promoCode || null,
       smsReminderPhone,
       smsReminderConsentAt: smsReminderPhone ? new Date() : null,
       smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,

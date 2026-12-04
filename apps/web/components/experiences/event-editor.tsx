@@ -8,6 +8,8 @@ import { useMemo, useState } from "react";
 
 import { SpaMenuPicker } from "@/components/experiences/spa-menu-picker";
 import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
+import { PromoEditor } from "@/components/experiences/promo-editor";
+import type { EventPromo } from "@/lib/experiences/event-promo";
 import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +41,7 @@ function centsToDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
 }
 
-export function EventEditor({ event, canClone }: { event: ExperienceEventRecord; canClone: boolean }) {
+export function EventEditor({ event, canClone, promos }: { event: ExperienceEventRecord; canClone: boolean; promos: EventPromo[] }) {
   const router = useRouter();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +58,7 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
   const [capacity, setCapacity] = useState(String(event.capacity));
   const [hostDisplayName, setHostDisplayName] = useState(event.hostDisplayName);
   const [registrationQuestions, setRegistrationQuestions] = useState(event.registrationQuestions);
+  const [promoCodes, setPromoCodes] = useState(promos);
   const [waitlistEnabled, setWaitlistEnabled] = useState(event.waitlistEnabled);
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
@@ -151,6 +154,7 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
           capacity,
           hostDisplayName,
           registrationQuestions,
+          promoCodes: canClone ? promoCodes : undefined,
           waitlistEnabled,
           tiers: tiers.map((tier) => ({
             id: tier.id,
@@ -432,6 +436,7 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
           </section>
 
           <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={cancelled || pendingKey !== null} />
+          {canClone ? <PromoEditor promos={promoCodes} onChange={setPromoCodes} disabled={cancelled || pendingKey !== null} /> : null}
           <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             {!cancelled ? (
               <Button type="button" disabled={pendingKey === "save"} onClick={saveDetails}>
