@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { toBuffer } from "qrcode";
 
 type GmailMessage = {
   senderName: string;
@@ -7,6 +8,8 @@ type GmailMessage = {
   text: string;
   replyTo?: string;
   headers?: Record<string, string>;
+  icalEvent?: { method: string; content: string };
+  ticketCode?: string;
 };
 
 export async function sendViaGmail(config: { from: string; appPassword: string }, message: GmailMessage) {
@@ -20,7 +23,10 @@ export async function sendViaGmail(config: { from: string; appPassword: string }
     from: { name: message.senderName, address: config.from },
     to: message.to.map((address) => ({ name: "", address })),
     replyTo: message.replyTo ? { name: "", address: message.replyTo } : undefined,
-    subject: message.subject, text: message.text, headers: message.headers,
+    subject: message.subject, text: message.text, headers: message.headers, icalEvent: message.icalEvent,
+    attachments: message.ticketCode ? [{
+      filename: "ticket-qr.png", content: await toBuffer(message.ticketCode, { width: 280 }), contentType: "image/png",
+    }] : undefined,
   });
   if (result.accepted.length !== message.to.length) throw new Error("SMTP recipient not accepted");
   return result.messageId;

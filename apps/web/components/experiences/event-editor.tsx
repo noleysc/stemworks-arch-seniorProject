@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ExperienceEventRecord } from "@/lib/experiences/events";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
+import { eventTimeInput } from "@/lib/experiences/event-time";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL, type SpaService } from "@/lib/experiences/spa-menu";
 
 type DraftTier = TicketControlsValue & {
@@ -49,6 +50,8 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
   const [summary, setSummary] = useState(event.summary);
   const [startsOn, setStartsOn] = useState(event.startsOn);
   const [startsAtLabel, setStartsAtLabel] = useState(event.startsAtLabel ?? "");
+  const [endsOn, setEndsOn] = useState(event.endsAtLabel ? event.endsOn ?? "" : "");
+  const [endTime, setEndTime] = useState(eventTimeInput(event.endsAtLabel));
   const [location, setLocation] = useState(event.location);
   const [capacity, setCapacity] = useState(String(event.capacity));
   const [hostDisplayName, setHostDisplayName] = useState(event.hostDisplayName);
@@ -143,6 +146,8 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
           location,
           startsOn,
           startsAtLabel,
+          endsOn,
+          endTime,
           capacity,
           hostDisplayName,
           registrationQuestions,
@@ -285,6 +290,14 @@ export function EventEditor({ event, canClone }: { event: ExperienceEventRecord;
                   onChange={(e) => setStartsAtLabel(e.target.value)}
                   disabled={cancelled}
                 />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="End date (optional)" htmlFor="edit-end-date">
+                <Input id="edit-end-date" type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} disabled={cancelled} />
+              </Field>
+              <Field label="End time (optional)" htmlFor="edit-end-time">
+                <Input id="edit-end-time" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} disabled={cancelled} />
               </Field>
             </div>
             <Field label="Location" htmlFor="edit-location">

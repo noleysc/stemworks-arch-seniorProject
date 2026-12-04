@@ -45,6 +45,7 @@ export type ExperienceEventRecord = {
   location: string;
   startsOn: string;
   endsOn: string | null;
+  endsAtLabel: string | null;
   startsAtLabel: string | null;
   timeZone?: string | null;
   capacity: number;
@@ -190,6 +191,7 @@ function toRecord(row: {
   location: string;
   startsOn: string;
   endsOn: string | null;
+  endsAtLabel: string | null;
   startsAtLabel: string | null;
   timeZone?: string | null;
   capacity: number;
@@ -250,6 +252,7 @@ function toRecord(row: {
     location: row.location,
     startsOn: row.startsOn,
     endsOn: row.endsOn,
+    endsAtLabel: row.endsAtLabel,
     startsAtLabel: row.startsAtLabel,
     timeZone: row.timeZone,
     capacity: row.capacity,

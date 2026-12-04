@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TicketScanner } from "@/components/experiences/ticket-scanner";
 import { registrationStatusLabel } from "@/lib/experiences/catalog";
 import { guestListToCsv, type GuestRegistration } from "@/lib/experiences/guest-list";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
@@ -69,6 +70,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
         <p className="text-sm text-slate-600">No guests yet. Share the public RSVP link.</p>
       ) : (
         <>
+          <TicketScanner slug={eventSlug} />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] lg:items-end">
             <div className="grid gap-1.5">
               <Label htmlFor="guest-search">Search guests</Label>

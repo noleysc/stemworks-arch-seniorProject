@@ -401,6 +401,9 @@ model ExperienceEvent {
   endsOn           String?
   startsAtLabel    String?
   startsAt         DateTime?
+  endsAt           DateTime?
+  endsAtLabel      String?
+  calendarRevision Int @default(0)
   timeZone         String?
   capacity         Int
   ticketPriceCents Int      @default(0)

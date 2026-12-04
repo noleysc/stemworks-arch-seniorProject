@@ -76,6 +76,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
           <div className="flex flex-wrap gap-3 text-sm" style={{ color: "var(--ps-fg)" }}>
             <Meta>
               {formatEventWhen(event.startsOn, event.startsAtLabel)}
+              {event.endsAtLabel ? ` – ${event.endsOn === event.startsOn ? event.endsAtLabel : formatEventWhen(event.endsOn, event.endsAtLabel)}` : ""}
               {event.startsAtLabel && event.timeZone ? ` (${formatTimeZone(event.timeZone)})` : ""}
             </Meta>
             <Meta>{event.location}</Meta>

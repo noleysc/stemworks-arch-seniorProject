@@ -126,6 +126,8 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           location: form.get("location"),
           startsOn: form.get("startsOn"),
           startsAtLabel: form.get("startsAtLabel"),
+          endsOn: form.get("endsOn"),
+          endTime: form.get("endTime"),
           capacity: form.get("capacity"),
           hostDisplayName: form.get("hostDisplayName"),
           registrationQuestions,
@@ -190,6 +192,10 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             </Field>
             <TimePicker id="startsAtLabel" name="startsAtLabel" disabled={pending} />
             <p className="text-sm text-slate-600">Event times use Eastern Time.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="End date (optional)" htmlFor="endsOn"><Input id="endsOn" name="endsOn" type="date" /></Field>
+            <Field label="End time (optional)" htmlFor="endTime"><Input id="endTime" name="endTime" type="time" /></Field>
           </div>
           <Field label="Location" htmlFor="location">
             <Input id="location" name="location" required defaultValue={DEFAULT_EVENT_LOCATION} />

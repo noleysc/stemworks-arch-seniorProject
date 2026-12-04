@@ -14,9 +14,15 @@ import {
 import { itineraryDraftSchema, resolveItineraryDraft } from "@/lib/experiences/itinerary-draft";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
-import { EVENT_TIME_ZONE, resolveEventStart } from "@/lib/experiences/event-time";
+import { EVENT_TIME_ZONE, eventEnd, eventTimeInput, resolveEventStart } from "@/lib/experiences/event-time";
+import { emailConfig } from "@/lib/experiences/messaging-config";
 import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
 import { occupiedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
+
+const endFields = {
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).optional(),
+};
 
 const dollarToCents = (value: string | number) => {
   const n = typeof value === "number" ? value : Number(String(value).replace(/[^0-9.]/g, ""));
@@ -47,6 +53,7 @@ export const ownerEventSchema = z.object({
   startsOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date."),
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
   timeZone: z.string().trim().max(80).default(EVENT_TIME_ZONE),
+  ...endFields,
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120).default(DEFAULT_HOST_NAME),
   publish: z.boolean().default(false),
@@ -126,7 +133,7 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
       summary: input.summary,
       location: input.location,
       startsOn: input.startsOn,
-      endsOn: input.startsOn,
+      ...eventEnd(startsAt, input.startsOn, input.endsOn, input.endTime, input.timeZone),
       startsAtLabel: input.startsAtLabel,
       startsAt,
       timeZone: input.timeZone,
@@ -167,6 +174,8 @@ export async function cloneOwnerEvent(slug: string) {
       location: true,
       startsOn: true,
       endsOn: true,
+      endsAt: true,
+      endsAtLabel: true,
       startsAtLabel: true,
       startsAt: true,
       timeZone: true,
@@ -250,9 +259,17 @@ export async function cancelEvent(slug: string) {
   const event = await prisma.experienceEvent.findUnique({ where: { slug } });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
   if (event.status === "cancelled") return event;
-  return prisma.experienceEvent.update({
-    where: { id: event.id },
-    data: { status: "cancelled" },
+  return prisma.$transaction(async (tx) => {
+    const cancelled = await tx.experienceEvent.update({
+      where: { id: event.id }, data: { status: "cancelled", calendarRevision: { increment: 1 } },
+    });
+    if (["open", "full"].includes(event.status) && emailConfig()?.provider === "gmail") {
+      const guests = await tx.eventRegistration.findMany({ where: { eventId: event.id, status: "confirmed" }, select: { id: true } });
+      await tx.outboundMessage.createMany({ data: guests.map(({ id }) => ({
+        registrationId: id, kind: "event_update", dedupeKey: `event-update:${id}:${cancelled.calendarRevision}`,
+      })) });
+    }
+    return cancelled;
   });
 }
 
@@ -263,6 +280,7 @@ export const updateOwnerEventSchema = z.object({
   startsOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date."),
   startsAtLabel: z.string().trim().min(1, "Time is required.").max(80),
   timeZone: z.string().trim().max(80).optional(),
+  ...endFields,
   capacity: z.coerce.number().int().min(1).max(5000),
   hostDisplayName: z.string().trim().min(1).max(120),
   registrationQuestions: registrationQuestionsSchema.optional(),
@@ -294,6 +312,9 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   if (event.status === "cancelled") throw new PublicError("Cancelled events cannot be edited.");
   const timeZone = input.timeZone ?? event.timeZone ?? EVENT_TIME_ZONE;
   const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, timeZone);
+  const end = eventEnd(startsAt, input.startsOn, input.endsOn ?? event.endsOn ?? undefined, input.endTime ?? eventTimeInput(event.endsAtLabel), timeZone);
+  const calendarChanged = event.title !== input.title || event.location !== input.location ||
+    event.startsAt?.getTime() !== startsAt.getTime() || event.endsAt?.getTime() !== end.endsAt?.getTime();
 
   const soldByTier = new Map<string, number>();
   for (const registration of event.registrations) {
@@ -363,14 +384,14 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
     .map((tier) => tier.id);
 
   await prisma.$transaction(async (tx) => {
-    await tx.experienceEvent.update({
+    const updated = await tx.experienceEvent.update({
       where: { id: event.id },
       data: {
         title: input.title,
         summary: input.summary,
         location: input.location,
         startsOn: input.startsOn,
-        endsOn: input.startsOn,
+        ...end,
         startsAtLabel: input.startsAtLabel,
         startsAt,
         timeZone,
@@ -378,9 +399,19 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
         hostDisplayName: input.hostDisplayName,
         registrationQuestions: input.registrationQuestions ? JSON.stringify(input.registrationQuestions) : undefined,
         waitlistEnabled: input.waitlistEnabled,
+        calendarRevision: calendarChanged ? { increment: 1 } : undefined,
         ticketPriceCents: tiersPayload[0]?.priceCents ?? event.ticketPriceCents,
       },
     });
+
+    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig()?.provider === "gmail") {
+      const recipients = await tx.eventRegistration.findMany({
+        where: { eventId: event.id, status: "confirmed" }, select: { id: true },
+      });
+      await tx.outboundMessage.createMany({ data: recipients.map(({ id }) => ({
+        registrationId: id, kind: "event_update", dedupeKey: `event-update:${id}:${updated.calendarRevision}`,
+      })) });
+    }
 
     if (event.startsAt?.getTime() !== startsAt.getTime()) {
       await tx.outboundMessage.updateMany({

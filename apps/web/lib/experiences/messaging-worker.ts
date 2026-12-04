@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { OutboundMessage } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { formatEventWhen, formatTimeZone } from "@/lib/dates";
+import { calendarInvite } from "@/lib/experiences/calendar-invite";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
 import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
@@ -110,17 +111,25 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
   });
   if (!row || row.event.ventureId !== ventureId) return null;
   const { event } = row;
-  if (job.kind === TICKET_EMAIL) {
-    if (!["confirmed", "attended"].includes(row.status) || event.status === "cancelled") return null;
-    if (!row.guest.email || !row.confirmationCode || job.dedupeKey !== ticketEmail(row.confirmationCode).dedupeKey) return null;
+  if (job.kind === TICKET_EMAIL || job.kind === "event_update") {
+    const update = job.kind === "event_update";
+    const cancelled = event.status === "cancelled";
+    if (update && job.dedupeKey !== `event-update:${row.id}:${event.calendarRevision}`) return null;
+    if (!update && cancelled) return null;
+    if (!["confirmed", "attended"].includes(row.status)) return null;
+    if (!row.guest.email || !row.confirmationCode || (!update && job.dedupeKey !== ticketEmail(row.confirmationCode).dedupeKey)) return null;
     if (config.provider !== "gmail") return { defer: new Date(+now + 60_000) };
     const when = formatEventWhen(event.startsOn, event.startsAtLabel);
     const zone = event.timeZone && event.startsAtLabel ? ` (${formatTimeZone(event.timeZone)})` : "";
     const link = `${config.origin}/e/${encodeURIComponent(event.slug)}`;
+    const heading = update ? (cancelled ? "Event cancelled" : "Event details updated") : "Tickets confirmed";
+    const end = event.endsAtLabel ? `\nEnds: ${formatEventWhen(event.endsOn, event.endsAtLabel)}${zone}` : "";
     return { email: {
       senderName: "The Pampered Soul", to: [row.guest.email],
-      subject: `Tickets confirmed: ${event.title.replace(/[\r\n]/g, " ")}`,
-      text: `Your tickets are confirmed.\n\n${event.title}\n${when}${zone}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}`,
+      subject: `${heading}: ${event.title.replace(/[\r\n]/g, " ")}`,
+      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}`,
+      icalEvent: calendarInvite(event, link, event.updatedAt, config.from, row.guest.email, cancelled),
+      ticketCode: cancelled ? undefined : row.confirmationCode,
     } };
   }
   if (row.status !== "confirmed") return null;
@@ -225,7 +234,7 @@ export async function runMessagingJob(config: Config, clock = () => new Date()) 
   const now = clock();
   await discover(venture.id, now, Boolean(smsConfig()));
   if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now },
-    kind: { notIn: ["reminder_sms", TICKET_EMAIL] }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
+    kind: { notIn: ["reminder_sms", TICKET_EMAIL, "event_update"] }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
   }, data: { status: "queued" } });
   await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now } },
     data: { status: "failed", lastError: "send_unconfirmed" } });

@@ -4,6 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { create as createQr } from "qrcode";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { requestErrorMessage, requestJson } from "@/lib/http";
@@ -186,6 +187,7 @@ export function RsvpForm({
         <p className="mt-4 rounded-2xl bg-slate-100 px-4 py-3 font-mono text-sm tracking-wide">
           {receipt.confirmationCode}
         </p>
+        {receipt.confirmationCode ? <TicketQr code={receipt.confirmationCode} /> : null}
         <p className="mt-4 text-sm leading-6 text-slate-600">
           Only the businesses you checked can send you marketing emails.
         </p>
@@ -365,6 +367,18 @@ export function RsvpForm({
             : step === "details" ? "Next: Payment" : `Pay ${formatTicketPrice(totalCents)} · get tickets`}
       </button>
     </form>
+  );
+}
+
+function TicketQr({ code }: { code: string }) {
+  const { modules } = createQr(code);
+  const path = Array.from(modules.data, (value, index) => value
+    ? `M${index % modules.size} ${Math.floor(index / modules.size)}h1v1h-1z`
+    : "").join("");
+  return (
+    <svg role="img" aria-label="Ticket check-in QR code" viewBox={`-4 -4 ${modules.size + 8} ${modules.size + 8}`} className="mt-3 h-36 w-36 bg-white" shapeRendering="crispEdges">
+      <path d={path} fill="black" />
+    </svg>
   );
 }
 

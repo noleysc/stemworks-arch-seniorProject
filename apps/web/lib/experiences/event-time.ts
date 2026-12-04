@@ -3,6 +3,23 @@ import { PublicError } from "@/lib/experiences/errors";
 export const EVENT_TIME_ZONE = "America/New_York";
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
 
+export function eventEnd(start: Date, startsOn: string, endsOn: string | undefined, endTime: string | undefined, timeZone: string) {
+  if (!endTime) return { endsOn: startsOn, endsAtLabel: null, endsAt: null };
+  const [hour, minute] = endTime.split(":").map(Number);
+  const label = `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+  const day = endsOn || startsOn;
+  const endsAt = resolveEventStart(day, label, timeZone);
+  if (endsAt <= start) throw new PublicError("The event must end after it starts.");
+  return { endsOn: day, endsAtLabel: label, endsAt };
+}
+
+export function eventTimeInput(label: string | null) {
+  const match = /^(\d{1,2}):(\d{2}) (AM|PM)$/i.exec(label ?? "");
+  if (!match) return "";
+  const hour = Number(match[1]) % 12 + (match[3].toUpperCase() === "PM" ? 12 : 0);
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
 export function resolveEventStart(day: string, time: string, timeZone: string) {
   const match = /^(0?[1-9]|1[0-2]):([0-5]\d)\s+(AM|PM)$/i.exec(time);
   if (!match) throw new PublicError("Enter the event time as HH:MM AM or PM.");
