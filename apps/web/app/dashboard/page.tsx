@@ -44,23 +44,39 @@ export default function DashboardPage({
             {appOwner ? "App owner" : "Owner"} · {definition.persona} · {tenant.name}
           </p>
         </div>
-        {appOwner ? (
-          <div className="flex flex-wrap gap-2">
-            {tenants.map((item) => (
-              <Link
-                key={item.key}
-                href={`/dashboard?tenant=${item.key}`}
-                className={
-                  item.key === tenantKey
-                    ? "rounded-full bg-stone-950 px-3 py-1.5 text-sm text-white"
-                    : "rounded-full bg-white px-3 py-1.5 text-sm text-stone-600 ring-1 ring-stone-200"
-                }
-              >
-                {item.name}
-              </Link>
-            ))}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {appOwner
+            ? tenants.map((item) => (
+                <Link
+                  key={item.key}
+                  href={`/dashboard?tenant=${item.key}`}
+                  className={
+                    item.key === tenantKey
+                      ? "rounded-full bg-stone-950 px-3 py-1.5 text-sm text-white"
+                      : "rounded-full bg-white px-3 py-1.5 text-sm text-stone-600 ring-1 ring-stone-200"
+                  }
+                >
+                  {item.name}
+                </Link>
+              ))
+            : null}
+          {tenantKey === "pampered_soul" && definition.canEditInvites ? (
+            <Link
+              href="/thepamperedsoul/appearance"
+              className="rounded-full bg-white px-3 py-1.5 text-sm text-stone-700 ring-1 ring-stone-200"
+            >
+              Customize guest look
+            </Link>
+          ) : null}
+          {tenant.deskHref ? (
+            <Link
+              href={tenant.deskHref}
+              className="rounded-full bg-white px-3 py-1.5 text-sm text-stone-700 ring-1 ring-stone-200"
+            >
+              Open desk
+            </Link>
+          ) : null}
+        </div>
       </div>
       <Suspense fallback={<p className="text-sm text-stone-500">Loading the board.</p>}>
         <DashboardBoard
