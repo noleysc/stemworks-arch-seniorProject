@@ -36,7 +36,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
   const query = search.trim().toLowerCase();
   const visible = registrations.filter((row) => {
     if (query && ![row.guest.fullName, row.guest.email].some((value) => value.toLowerCase().includes(query))) return false;
-    if (tier && tier !== (row.tierId ?? "unassigned")) return false;
+    if (tier && !row.tierIds.includes(tier) && !(tier === "unassigned" && row.tierIds.length === 0)) return false;
     if (!checkInStatus) return true;
     if (checkInStatus === "not_checked_in") return occupiedStatuses.includes(row.status) && row.status !== "attended";
     return row.status === checkInStatus;
@@ -159,7 +159,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
                     </label>
                   ) : null}
                   <p className="text-sm text-slate-600">
-                    {row.guest.email} · {row.tierLabel ?? "ticket"} × {row.ticketQuantity} ·{" "}
+                    {row.guest.email} · {row.mixedTickets ? row.tierLabel : `${row.tierLabel ?? "ticket"} × ${row.ticketQuantity}`} ·{" "}
                     {registrationStatusLabel(row.status)}
                     {row.confirmationCode ? ` · ${row.confirmationCode}` : ""}
                   </p>

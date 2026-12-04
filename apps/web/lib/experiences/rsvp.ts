@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { wallFirstName } from "@/lib/experiences/catalog";
@@ -16,6 +17,7 @@ import { readRegistrationQuestions } from "@/lib/experiences/registration-questi
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 import { reservedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
 import { ticketTotal } from "@/lib/experiences/event-promo";
+import { soldTicketsByTier, ticketLabels, ticketOrder } from "@/lib/experiences/ticket-mix";
 
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
@@ -25,23 +27,30 @@ export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
 
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
   const input = rsvpInputSchema.parse(raw);
-  const event = await prisma.experienceEvent.findUnique({
-    where: { slug },
-    include: {
-      vendors: true,
-      tiers: true,
-      venture: { select: { key: true } },
-      registrations: {
-        where: { status: { in: reservedStatuses } },
-        select: { id: true, ticketQuantity: true, tierId: true },
+  const { desk, gmail, receipt } = await prisma.$transaction(async (tx) => {
+    // Acquire SQLite's write lock before reading capacity or accepting payment.
+    await tx.$executeRaw`UPDATE "ExperienceEvent" SET "id" = "id" WHERE "slug" = ${slug}`;
+    const event = await tx.experienceEvent.findUnique({
+      where: { slug },
+      include: {
+        vendors: true,
+        tiers: true,
+        venture: { select: { key: true } },
+        registrations: {
+          where: { status: { in: reservedStatuses } },
+          select: { id: true, ticketQuantity: true, tierId: true, ticketMix: true },
+        },
       },
-    },
-  });
-  if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
-  const desk = eventDeskForVenture(event.venture.key);
-  const config = emailConfig(desk);
-  const gmail = config?.provider === "gmail" ? config : null;
-  const receipt = await purchaseTickets(event, input, desk, { queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig(desk)) });
+    });
+    if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
+    const desk = eventDeskForVenture(event.venture.key);
+    const config = emailConfig(desk);
+    const gmail = config?.provider === "gmail" ? config : null;
+    const receipt = await purchaseTickets(tx, event, input, desk, {
+      queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig(desk)),
+    });
+    return { desk, gmail, receipt };
+  }, { timeout: 30_000 });
   if (gmail && receipt.confirmationCode) {
     try {
       await sendTicketEmail(receipt.confirmationCode, gmail, desk);
@@ -54,6 +63,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
 }
 
 async function purchaseTickets(
+  tx: Prisma.TransactionClient,
   event: {
     id: string;
     ventureId: string;
@@ -79,7 +89,7 @@ async function purchaseTickets(
       requiresApproval: boolean;
       unlockCode: string | null;
     }[];
-    registrations: { id: string; ticketQuantity: number; tierId: string | null }[];
+    registrations: { id: string; ticketQuantity: number; tierId: string | null; ticketMix: string | null }[];
   },
   input: z.infer<typeof rsvpInputSchema>,
   desk: EventDesk,
@@ -93,33 +103,37 @@ async function purchaseTickets(
     return answer ? [{ id, label, answer }] : [];
   });
 
-  const tier = event.tiers.find((item) => item.key === input.tierKey && item.isActive);
-  if (!tier || (tier.unlockCode && tier.unlockCode !== input.unlockCode)) throw new PublicError("That ticket type is no longer available. Choose another ticket type.", 409);
-  const amountDueCents = ticketTotal(tier.priceCents * input.ticketQuantity, event.promoCodes, input.promoCode);
+  const order = ticketOrder(event.tiers, input.tierKey, input.ticketQuantity, input.additionalTickets, input.unlockCode);
+  const tier = order.lines[0].tier;
+  const mix = order.lines.length > 1 ? JSON.stringify(order.lines.map(({ tier, quantity }) => ({
+    tierId: tier.id, label: tier.label, quantity, unitCents: tier.priceCents,
+  }))) : null;
+  const amountDueCents = ticketTotal(order.subtotalCents, event.promoCodes, input.promoCode);
   if (input.expectedTotalCents !== undefined && input.expectedTotalCents !== amountDueCents) {
     throw new PublicError("The ticket price changed. Review your total before trying again.", 409);
   }
-  const saleClosed = saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE);
-  if (saleClosed) throw new PublicError(`${saleClosed} for this ticket type.`, 409);
+  for (const { tier } of order.lines) {
+    const saleClosed = saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE);
+    if (saleClosed) throw new PublicError(`${saleClosed} for ${tier.label}.`, 409);
+  }
 
   const ticketsSold = event.registrations.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const soldInTier = event.registrations
-    .filter((reg) => reg.tierId === tier.id)
-    .reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const soldOut = ticketsSold + input.ticketQuantity > event.capacity || soldInTier + input.ticketQuantity > tier.quantityAvailable;
-  if (input.ticketQuantity > Math.min(event.capacity, tier.quantityAvailable)) {
+  const soldByTier = soldTicketsByTier(event.registrations);
+  const soldOut = ticketsSold + order.quantity > event.capacity ||
+    order.lines.some(({ tier, quantity }) => (soldByTier.get(tier.id) ?? 0) + quantity > tier.quantityAvailable);
+  if (order.quantity > event.capacity || order.lines.some(({ tier, quantity }) => quantity > tier.quantityAvailable)) {
     throw new PublicError("Choose fewer tickets for this ticket type.", 409);
   }
   if (soldOut && !event.waitlistEnabled) {
     throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
   }
-  const status = soldOut ? "waitlisted" : tier.requiresApproval ? "pending" : "confirmed";
+  const status = soldOut ? "waitlisted" : order.lines.some(({ tier }) => tier.requiresApproval) ? "pending" : "confirmed";
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
   const smsReminderPhone = input.smsReminder && messaging.smsEnabled ? reminderPhone(phone) : null;
 
-  const guest = await prisma.guestProfile.upsert({
+  const guest = await tx.guestProfile.upsert({
     where: { eventDesk_email: { eventDesk: desk, email } },
     update: {
       fullName: input.fullName,
@@ -135,7 +149,7 @@ async function purchaseTickets(
     },
   });
 
-  const existing = await prisma.eventRegistration.findUnique({
+  const existing = await tx.eventRegistration.findUnique({
     where: { eventId_guestId: { eventId: event.id, guestId: guest.id } },
   });
   if (existing && !["cancelled", "declined"].includes(existing.status)) {
@@ -154,13 +168,13 @@ async function purchaseTickets(
     email,
     phone,
     fullName: input.fullName,
-    description: `${event.title} · ${tier.label} × ${input.ticketQuantity}`,
+    description: `${event.title} · ${order.quantity} tickets`,
     card: amountDueCents > 0 ? input.payment : null,
     authorizeOnly: status !== "confirmed",
     stripeKey: eventStripeKey(desk),
   }) : null;
 
-  const registration = await saveRegistrationWithUniqueCode({
+  const registration = await saveRegistrationWithUniqueCode(tx, {
     existingId: existing?.id ?? null,
     eventId: event.id,
     desk,
@@ -168,8 +182,9 @@ async function purchaseTickets(
     queueTicketEmail: messaging.queueTicketEmail,
     build: (confirmationCode) => ({
       status,
-      partySize: input.ticketQuantity,
-      ticketQuantity: input.ticketQuantity,
+      partySize: order.quantity,
+      ticketQuantity: order.quantity,
+      ticketMix: mix,
       amountDueCents,
       amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
       refundedCents: 0,
@@ -200,7 +215,7 @@ async function purchaseTickets(
 
   for (const vendor of event.vendors) {
     const granted = Boolean(input.vendorOptIns[vendor.businessKey]);
-    await prisma.vendorConsent.upsert({
+    await tx.vendorConsent.upsert({
       where: { registrationId_vendorId: { registrationId: registration.id, vendorId: vendor.id } },
       update: {
         granted,
@@ -219,7 +234,7 @@ async function purchaseTickets(
       },
     });
 
-    await prisma.consentAudit.create({
+    await tx.consentAudit.create({
       data: {
         guestId: guest.id,
         businessKey: vendor.businessKey,
@@ -231,7 +246,7 @@ async function purchaseTickets(
     });
 
     if (granted) {
-      await upsertCrmContact({
+      await upsertCrmContact(tx, {
         ventureId: event.ventureId,
         businessKey: vendor.businessKey,
         guestId: guest.id,
@@ -244,8 +259,8 @@ async function purchaseTickets(
     }
   }
 
-  if (status === "confirmed" && ticketsSold + input.ticketQuantity >= event.capacity) {
-    await prisma.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
+  if (status === "confirmed" && ticketsSold + order.quantity >= event.capacity) {
+    await tx.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
   }
 
   return {
@@ -256,8 +271,9 @@ async function purchaseTickets(
     confirmationCode,
     managePath: `/e/ticket/${registration.manageToken}`,
     amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
-    ticketQuantity: input.ticketQuantity,
+    ticketQuantity: order.quantity,
     tierLabel: tier.label,
+    ticketSummary: ticketLabels(registration, `${order.quantity} × ${tier.label}`),
     paymentRef: charge?.paymentRef ?? null,
     paymentBrand: charge?.last4 ? charge.brand : null,
     paymentLast4: charge?.last4 || null,
@@ -322,7 +338,7 @@ export async function revokeVendorConsent(input: {
   return { revokedConsents: consents.length, archivedContacts: contacts.length };
 }
 
-async function upsertCrmContact(input: {
+async function upsertCrmContact(tx: Prisma.TransactionClient, input: {
   ventureId: string;
   businessKey: string;
   guestId: string;
@@ -332,7 +348,7 @@ async function upsertCrmContact(input: {
   sourceEventId: string;
   sourceVendorId: string;
 }) {
-  return prisma.businessCrmContact.upsert({
+  return tx.businessCrmContact.upsert({
     where: {
       ventureId_businessKey_guestId: {
         ventureId: input.ventureId,
@@ -390,7 +406,7 @@ export async function nextConfirmationCode(client: Pick<typeof prisma, "eventReg
   return `${prefix}-${Date.now().toString(36).toUpperCase()}`;
 }
 
-async function saveRegistrationWithUniqueCode(input: {
+async function saveRegistrationWithUniqueCode(tx: Prisma.TransactionClient, input: {
   existingId: string | null;
   eventId: string;
   desk: EventDesk;
@@ -400,6 +416,7 @@ async function saveRegistrationWithUniqueCode(input: {
     status: "confirmed" | "pending" | "waitlisted";
     partySize: number;
     ticketQuantity: number;
+    ticketMix: string | null;
     amountDueCents: number;
     amountPaidCents: number;
     confirmationCode: string | null;
@@ -419,19 +436,19 @@ async function saveRegistrationWithUniqueCode(input: {
 }) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const confirmationCode = await nextConfirmationCode(prisma, input.desk);
+    const confirmationCode = await nextConfirmationCode(tx, input.desk);
     const registration = input.build(confirmationCode);
     const message = registration.status === "confirmed" ? ticketEmail(confirmationCode)
       : registrationNotice(registration.manageToken, registration.status);
     const data = { ...registration, messages: input.queueTicketEmail ? { create: message } : undefined };
     try {
       if (input.existingId) {
-        return await prisma.eventRegistration.update({
+        return await tx.eventRegistration.update({
           where: { id: input.existingId },
           data,
         });
       }
-      return await prisma.eventRegistration.create({
+      return await tx.eventRegistration.create({
         data: {
           eventId: input.eventId,
           guestId: input.guestId,

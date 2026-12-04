@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { eventVenture } from "@/lib/experiences/event-scope";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
+import { ticketLabels } from "@/lib/experiences/ticket-mix";
 
 export type { CalendarItem } from "@/lib/experiences/calendar-shared";
 export { buildMonthGrid, monthBounds } from "@/lib/experiences/calendar-shared";
@@ -77,7 +78,7 @@ export async function listCalendarItems(from: string, to: string, desk: EventDes
       date: registration.event.startsOn,
       timeLabel: registration.event.startsAtLabel,
       title: registration.guest.fullName,
-      detail: `${registration.event.title}${registration.tier ? ` · ${registration.tier.label}` : ""} · ${registration.ticketQuantity} ticket${registration.ticketQuantity === 1 ? "" : "s"}`,
+      detail: `${registration.event.title} · ${ticketLabels(registration, `${registration.ticketQuantity} × ${registration.tier?.label ?? "Admission"}`)}`,
       href: `${config.base}/${registration.event.slug}`,
       status: registration.status,
     });

@@ -100,3 +100,48 @@ test("Jade and Pampered Soul keep the same email, ticket, payment, and staff ope
   assert.deepEqual(await queueEventMail(jade.slug, jade.ventureId, invite), { queued: 1 });
   assert.deepEqual(await queueEventMail(jade.slug, jade.ventureId, invite), { queued: 1 });
 });
+
+test("concurrent checkouts cannot both claim the last ticket", async (t) => {
+  const key = randomUUID();
+  const emails = [`a-${key}@example.com`, `b-${key}@example.com`];
+  const event = await createOwnerEvent({
+    title: `Last ticket ${key}`, summary: "Capacity check", startsOn: "2048-06-01", startsAtLabel: "5:00 PM",
+    capacity: 1, publish: true, tiers: [{ label: "General", quantityAvailable: 1, price: 0 }],
+  });
+  t.after(async () => {
+    await prisma.consentAudit.deleteMany({ where: { guest: { email: { in: emails } } } });
+    await prisma.experienceEvent.delete({ where: { id: event.id } });
+    await prisma.guestProfile.deleteMany({ where: { email: { in: emails } } });
+  });
+  const results = await Promise.allSettled(emails.map((email) => submitRsvp(event.slug, {
+    fullName: "Last ticket guest", email, phone: "2395550100", tierKey: "general",
+  })));
+  assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+  assert.equal((await getEventBySlug(event.slug))?.ticketCount, 1);
+});
+
+test("a mixed order respects each ticket tier, quotes one total, and reports both tiers", async (t) => {
+  const key = randomUUID();
+  const email = `${key}@example.com`;
+  const event = await createOwnerEvent({
+    title: `Mixed tickets ${key}`, summary: "Mixed order", location: "Jade studio", startsOn: "2048-06-10",
+    startsAtLabel: "5:00 PM", capacity: 4, publish: true,
+    tiers: [{ label: "General", quantityAvailable: 2, price: 10 }, { label: "VIP", quantityAvailable: 1, price: 20, unlockCode: "VIP" }],
+  }, "jade");
+  t.after(async () => {
+    await prisma.consentAudit.deleteMany({ where: { guest: { email } } });
+    await prisma.experienceEvent.delete({ where: { id: event.id } });
+    await prisma.guestProfile.deleteMany({ where: { email } });
+  });
+  const order = {
+    tierKey: "general", ticketQuantity: 2, additionalTickets: [{ tierKey: "vip", quantity: 1 }],
+    fullName: "Mixed ticket guest", email, phone: "2395550100", expectedTotalCents: 4000,
+    payment: { cardholderName: "Mixed ticket guest", cardNumber: "4242424242424242", expMonth: 12, expYear: 2099, cvc: "123" },
+  };
+  await assert.rejects(submitRsvp(event.slug, order), /ticket type is no longer available/);
+  const rsvp = await submitRsvp(event.slug, { ...order, unlockCode: "VIP" });
+  assert.equal(rsvp.amountPaidCents, 4000);
+  assert.equal(rsvp.ticketSummary, "2 × General, 1 × VIP");
+  const score = await eventScorecard(event.slug, "jade");
+  assert.deepEqual(score?.tiers.map(({ sold, remaining, revenueCents }) => [sold, remaining, revenueCents]), [[2, 0, 2000], [1, 0, 2000]]);
+});

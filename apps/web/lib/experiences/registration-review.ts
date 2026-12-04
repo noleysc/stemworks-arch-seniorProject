@@ -6,26 +6,30 @@ import { settleTicketAuthorization } from "@/lib/experiences/payments";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
 import { reservedStatuses } from "@/lib/experiences/ticket-availability";
 import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
+import { soldTicketsByTier, storedTicketLines } from "@/lib/experiences/ticket-mix";
 
 export async function reviewRegistration(registrationId: string, action: "approve" | "decline", ventureId: string, stripeKey?: string, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const interim = action === "approve" ? "approving" : "declining";
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.eventRegistration.findFirst({
-      where: { id: registrationId, event: { ventureId } }, include: { event: true, tier: true },
+      where: { id: registrationId, event: { ventureId } }, include: { event: { include: { tiers: true } } },
     });
     if (!row) throw new PublicError("That registration could not be found.", 404);
     if (row.status === interim) return row;
     if (!["pending", "waitlisted"].includes(row.status)) throw new PublicError("This request has already been reviewed.", 409);
     if (action === "approve") {
-      if (!row.tier?.isActive || !["open", "full"].includes(row.event.status)) {
+      const lines = storedTicketLines(row);
+      if (!lines.length || !["open", "full"].includes(row.event.status) || lines.some(({ tierId }) => !row.event.tiers.find((tier) => tier.id === tierId)?.isActive)) {
         throw new PublicError("This event and ticket type must be open before approving guests.", 409);
       }
-      const groups = await tx.eventRegistration.groupBy({
-        by: ["tierId"], where: { eventId: row.eventId, status: { in: reservedStatuses } }, _sum: { ticketQuantity: true },
+      const occupied = await tx.eventRegistration.findMany({
+        where: { eventId: row.eventId, status: { in: reservedStatuses } }, select: { tierId: true, ticketMix: true, ticketQuantity: true },
       });
-      const total = groups.reduce((sum, tier) => sum + (tier._sum.ticketQuantity ?? 0), row.ticketQuantity);
-      const tierTotal = (groups.find(({ tierId }) => tierId === row.tierId)?._sum.ticketQuantity ?? 0) + row.ticketQuantity;
-      if (total > row.event.capacity || tierTotal > row.tier.quantityAvailable) {
+      const total = occupied.reduce((sum, ticket) => sum + ticket.ticketQuantity, row.ticketQuantity);
+      const sold = soldTicketsByTier(occupied);
+      if (total > row.event.capacity || row.event.tiers.some(({ id, quantityAvailable }) =>
+        lines.some(({ tierId, quantity }) => tierId === id && (sold.get(id) ?? 0) + quantity > quantityAvailable),
+      )) {
         throw new PublicError("There aren’t enough open spots to approve this request.", 409);
       }
       if (total === row.event.capacity) {

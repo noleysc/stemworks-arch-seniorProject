@@ -5,6 +5,7 @@ import { getPrimaryEvent } from "@/lib/experiences/events";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 import { eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
+import { soldTicketsByTier, ticketRevenueByTier } from "@/lib/experiences/ticket-mix";
 
 export type EventScorecard = {
   eventId: string;
@@ -74,17 +75,19 @@ export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EV
     where: { guest: { eventDesk: desk }, businessKey: { in: event.vendors.map((vendor) => vendor.businessKey) } },
   });
 
+  const soldByTier = soldTicketsByTier(active);
+  const revenue = new Map<string, number>();
+  for (const row of event.registrations) {
+    for (const { tierId, amount } of ticketRevenueByTier(row)) revenue.set(tierId, (revenue.get(tierId) ?? 0) + amount);
+  }
   const tiers = event.tiers.map((tier) => {
-    const soldRows = active.filter((reg) => reg.tierId === tier.id);
-    const sold = soldRows.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-    const revenueCents = event.registrations.filter((reg) => reg.tierId === tier.id)
-      .reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
+    const sold = soldByTier.get(tier.id) ?? 0;
     return {
       key: tier.key,
       label: tier.label,
       sold,
       remaining: Math.max(0, tier.quantityAvailable - sold),
-      revenueCents,
+      revenueCents: revenue.get(tier.id) ?? 0,
     };
   });
   const sources = new Map<string, { source: string; views: number; registrations: number }>();

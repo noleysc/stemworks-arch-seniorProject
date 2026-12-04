@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parseCsv } from "@/lib/csv";
 import { prisma } from "@/lib/db";
 import { PublicError } from "@/lib/experiences/errors";
+import { storedTicketLines } from "@/lib/experiences/ticket-mix";
 
 const emailAddress = z.string().trim().email().max(200).transform((email) => email.toLowerCase());
 
@@ -46,12 +47,13 @@ export async function queueEventMail(slug: string, ventureId: string, raw: z.inp
   } else {
     const rows = await prisma.eventRegistration.findMany({
       where: {
-        eventId: event.id, tierId: input.tierId, manageToken: input.kind === "feedback" ? { not: null } : undefined,
+        eventId: event.id, manageToken: input.kind === "feedback" ? { not: null } : undefined,
         status: { in: input.audience === "confirmed" || !input.audience ? ["confirmed", "attended"] : [input.audience] },
       },
-      select: { id: true },
+      select: { id: true, tierId: true, ticketQuantity: true, ticketMix: true },
     });
-    recipients = rows.map(({ id }) => ({ registrationId: id }));
+    recipients = rows.filter((row) => !input.tierId || storedTicketLines(row).some(({ tierId }) => tierId === input.tierId))
+      .map(({ id }) => ({ registrationId: id }));
   }
   if (!recipients.length) throw new PublicError("There are no valid recipients for this message.");
   const result = await prisma.eventMail.upsert({

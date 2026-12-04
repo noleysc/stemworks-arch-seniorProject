@@ -5,6 +5,7 @@ import { formatEventWhen, formatTimeZone } from "@/lib/dates";
 import { calendarInvite } from "@/lib/experiences/calendar-invite";
 import { eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
+import { storedTicketLines, ticketLabels } from "@/lib/experiences/ticket-mix";
 import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
 import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
@@ -101,12 +102,13 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     if (mail.kind === "invite" && mail.event.status === "completed") return null;
     const registration = job.registrationId ? await prisma.eventRegistration.findFirst({
       where: {
-        id: job.registrationId, eventId: mail.eventId, tierId: mail.tierId ?? undefined,
+        id: job.registrationId, eventId: mail.eventId,
         status: { in: mail.audience && mail.audience !== "confirmed" ? [mail.audience] : ["confirmed", "attended"] },
       },
-      select: { manageToken: true, guest: { select: { email: true } } },
+      select: { manageToken: true, guest: { select: { email: true } }, tierId: true, ticketMix: true, ticketQuantity: true },
     }) : null;
     const to = registration?.guest.email ?? job.recipientEmail;
+    if (mail.tierId && (!registration || !storedTicketLines(registration).some(({ tierId }) => tierId === mail.tierId))) return null;
     if (!to) return null;
     if (mail.kind === "feedback" && !registration?.manageToken) return null;
     const url = mail.kind === "feedback" ? `${config.origin}/e/ticket/${registration?.manageToken}`
@@ -170,7 +172,7 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     return { email: {
       senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
       subject: `${heading}: ${event.title.replace(/[\r\n]/g, " ")}`,
-      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}${!cancelled && row.manageToken ? `\nManage your ticket: ${config.origin}/e/ticket/${row.manageToken}` : ""}${!update && event.confirmationMessage ? `\n\n${event.confirmationMessage}` : ""}`,
+      text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${ticketLabels(row, `${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}`)}\nConfirmation code: ${row.confirmationCode}${!cancelled && row.manageToken ? `\nManage your ticket: ${config.origin}/e/ticket/${row.manageToken}` : ""}${!update && event.confirmationMessage ? `\n\n${event.confirmationMessage}` : ""}`,
       icalEvent: calendarInvite(event, link, event.updatedAt, config.from, row.guest.email, cancelled),
       ticketCode: cancelled ? undefined : row.confirmationCode,
     } };

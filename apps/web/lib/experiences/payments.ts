@@ -108,7 +108,7 @@ async function chargeWithStripe(input: {
   stripeKey: string;
 }): Promise<ChargeResult> {
   const Stripe = (await import("stripe")).default;
-  const stripe = new Stripe(input.stripeKey);
+  const stripe = new Stripe(input.stripeKey, { timeout: 8_000, maxNetworkRetries: 0 });
 
   const paymentMethod = await stripe.paymentMethods.create({
     type: "card",

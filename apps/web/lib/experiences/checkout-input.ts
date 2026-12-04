@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { checkoutPromoSchema } from "@/lib/experiences/event-promo";
+import { extraTicketsSchema } from "@/lib/experiences/ticket-mix";
 
 export const SMS_REMINDER_DISCLOSURE = "Text me one reminder for this event. Message and data rates may apply. Reply STOP to opt out.";
 
@@ -20,6 +21,7 @@ export const registrationDetailsSchema = z.object({
     .regex(/^[0-9+().\-\s]+$/, "Enter a valid phone number."),
   tierKey: z.string().trim().min(1, "Choose a ticket."),
   ticketQuantity: z.coerce.number().int().min(1).max(8).default(1),
+  additionalTickets: extraTicketsSchema,
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
   guestNote: z.string().trim().max(120).optional().or(z.literal("")),
   showOnGuestWall: z.boolean().default(true),

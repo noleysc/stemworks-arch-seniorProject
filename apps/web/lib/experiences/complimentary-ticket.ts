@@ -8,6 +8,7 @@ import { emailConfig } from "@/lib/experiences/messaging-config";
 import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
 import { reservedStatuses } from "@/lib/experiences/ticket-availability";
+import { soldTicketsByTier } from "@/lib/experiences/ticket-mix";
 
 export const complimentarySchema = z.object({
   fullName: z.string().trim().min(1, "Enter the guest’s name.").max(160),
@@ -33,11 +34,11 @@ export async function addComplimentaryGuest(slug: string, desk: EventDesk, ventu
     });
     const existing = await tx.eventRegistration.findUnique({ where: { eventId_guestId: { eventId: event.id, guestId: guest.id } } });
     if (existing) throw new PublicError("This guest already has a registration. Manage it from the guest list.", 409);
-    const groups = await tx.eventRegistration.groupBy({
-      by: ["tierId"], where: { eventId: event.id, status: { in: reservedStatuses } }, _sum: { ticketQuantity: true },
+    const occupied = await tx.eventRegistration.findMany({
+      where: { eventId: event.id, status: { in: reservedStatuses } }, select: { tierId: true, ticketMix: true, ticketQuantity: true },
     });
-    const count = groups.reduce((total, row) => total + (row._sum.ticketQuantity ?? 0), 0);
-    const tierCount = groups.find(({ tierId }) => tierId === tier.id)?._sum.ticketQuantity ?? 0;
+    const count = occupied.reduce((total, row) => total + row.ticketQuantity, 0);
+    const tierCount = soldTicketsByTier(occupied).get(tier.id) ?? 0;
     if (count >= event.capacity || tierCount >= tier.quantityAvailable) throw new PublicError("There are no open spots for this ticket type.", 409);
     const confirmationCode = await nextConfirmationCode(tx, desk);
     const ticket = await tx.eventRegistration.create({ data: {

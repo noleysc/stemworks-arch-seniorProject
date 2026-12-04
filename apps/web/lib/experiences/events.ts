@@ -7,6 +7,7 @@ import type { EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { readRegistrationAnswers, readRegistrationQuestions, type RegistrationQuestion } from "@/lib/experiences/registration-questions";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
+import { soldTicketsByTier, storedTicketLines, ticketLabels } from "@/lib/experiences/ticket-mix";
 
 export type TicketTierRecord = {
   id: string;
@@ -93,6 +94,7 @@ const eventInclude = {
     select: {
       status: true,
       ticketQuantity: true,
+      ticketMix: true,
       amountPaidCents: true,
       tierId: true,
     },
@@ -165,7 +167,9 @@ export async function listRegistrations(eventId: string) {
     checkedInAt: row.checkedInAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     tierId: row.tierId,
-    tierLabel: row.tier?.label ?? null,
+    tierIds: storedTicketLines(row).map(({ tierId }) => tierId),
+    tierLabel: ticketLabels(row, row.tier?.label ?? null),
+    mixedTickets: Boolean(row.ticketMix),
     answers: readRegistrationAnswers(row.registrationAnswers),
     guest: {
       id: row.guest.id,
@@ -251,16 +255,13 @@ function toRecord(row: {
     ticketQuantity: number;
     amountPaidCents: number;
     tierId: string | null;
+    ticketMix: string | null;
   }[];
 }): ExperienceEventRecord {
   const active = row.registrations.filter((reg) => occupiedStatuses.includes(reg.status));
   const attended = row.registrations.filter((reg) => reg.status === "attended");
   const ticketCount = active.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const soldByTier = new Map<string, number>();
-  for (const reg of active) {
-    if (!reg.tierId) continue;
-    soldByTier.set(reg.tierId, (soldByTier.get(reg.tierId) ?? 0) + reg.ticketQuantity);
-  }
+  const soldByTier = soldTicketsByTier(active);
 
   return {
     id: row.id,

@@ -498,6 +498,7 @@ model EventRegistration {
   status           String          @default("registered")
   partySize        Int             @default(1)
   ticketQuantity   Int             @default(1)
+  ticketMix        String?
   amountPaidCents  Int             @default(0)
   amountDueCents   Int             @default(0)
   confirmationCode String?

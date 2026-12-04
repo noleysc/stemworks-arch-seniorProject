@@ -20,6 +20,7 @@ import { emailConfig } from "@/lib/experiences/messaging-config";
 import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
 import { reservedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
 import { eventPromosSchema } from "@/lib/experiences/event-promo";
+import { soldTicketsByTier, storedTicketLines } from "@/lib/experiences/ticket-mix";
 
 const endFields = {
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).optional(),
@@ -332,7 +333,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
     where: { slug, ventureId: (await eventVenture(desk)).id },
     include: {
       tiers: true,
-      registrations: { select: { tierId: true, ticketQuantity: true, status: true } },
+      registrations: { select: { tierId: true, ticketQuantity: true, ticketMix: true, status: true } },
     },
   });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
@@ -346,15 +347,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
   const calendarChanged = event.title !== input.title || event.location !== input.location ||
     event.startsAt?.getTime() !== startsAt.getTime() || event.endsAt?.getTime() !== end.endsAt?.getTime();
 
-  const soldByTier = new Map<string, number>();
-  for (const registration of event.registrations) {
-    if (!registration.tierId) continue;
-    if (!reservedStatuses.includes(registration.status)) continue;
-    soldByTier.set(
-      registration.tierId,
-      (soldByTier.get(registration.tierId) ?? 0) + registration.ticketQuantity,
-    );
-  }
+  const soldByTier = soldTicketsByTier(event.registrations.filter(({ status }) => reservedStatuses.includes(status)));
 
   const incomingIds = new Set(input.tiers.map((tier) => tier.id).filter(Boolean));
   if (input.tiers.some(({ id }) => id && !event.tiers.some((tier) => tier.id === id)) ||
@@ -365,7 +358,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
       throw new PublicError(`Cannot remove “${existing.label}” — ${sold} ticket(s) already sold.`);
     }
     if (!incomingIds.has(existing.id) && event.registrations.some((row) =>
-      row.tierId === existing.id && ["pending", "waitlisted", "declining"].includes(row.status),
+      ["pending", "waitlisted", "declining"].includes(row.status) && storedTicketLines(row).some(({ tierId }) => tierId === existing.id),
     )) throw new PublicError(`Resolve pending requests for “${existing.label}” before removing it.`);
   }
   const occupied = event.registrations.filter((row) => reservedStatuses.includes(row.status))

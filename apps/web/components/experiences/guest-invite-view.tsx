@@ -241,6 +241,7 @@ export function GuestInviteView({
             referralSource={referralSource}
             questions={event.registrationQuestions}
             smsRemindersEnabled={Boolean(emailConfig(event.desk) && smsConfig(event.desk))}
+            eventRemaining={Math.max(0, event.capacity - event.ticketCount)}
             slug={event.slug}
             disclosureText={event.disclosureText}
             vendors={event.vendors.map((vendor) => ({

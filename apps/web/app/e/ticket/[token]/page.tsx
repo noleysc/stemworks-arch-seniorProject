@@ -35,7 +35,7 @@ export default async function TicketPage({ params, searchParams }: { params: { t
       <p className="text-sm text-slate-600">{valid ? registrationStatusLabel(ticket.status) : "Event cancelled"}</p>
       <h1 className="font-display text-4xl">{ticket.event.title}</h1>
       <p>{formatEventWhen(ticket.event.startsOn, ticket.event.startsAtLabel)} · {ticket.event.location}</p>
-      <p>{ticket.ticketQuantity} × {ticket.tier?.label ?? "Admission"}</p>
+      <p>{ticket.ticketSummary}</p>
       {showCode && ticket.confirmationCode ? (
         <div className="rounded-2xl border bg-white p-4">
           <p className="font-mono">{ticket.confirmationCode}</p>

@@ -42,6 +42,7 @@ export function RsvpForm({
   questions = [],
   referralSource,
   unlockCode,
+  eventRemaining,
   smsRemindersEnabled = false,
 }: {
   slug: string;
@@ -51,6 +52,7 @@ export function RsvpForm({
   questions?: RegistrationQuestion[];
   referralSource?: string;
   unlockCode?: string;
+  eventRemaining?: number;
   smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
@@ -68,11 +70,13 @@ export function RsvpForm({
     amountPaidCents: number;
     ticketQuantity: number;
     tierLabel: string;
+    ticketSummary: string;
     paymentLast4?: string;
     paymentBrand?: string;
   } | null>(null);
   const [tierKey, setTierKey] = useState(available[0]?.key ?? tiers[0]?.key ?? "general");
   const [quantity, setQuantity] = useState(1);
+  const [extraQuantities, setExtraQuantities] = useState<Record<string, number>>({});
   const [quotedTotal, setQuotedTotal] = useState<number | null>(null);
   const [optIns, setOptIns] = useState<Record<string, boolean>>(
     Object.fromEntries(vendors.map((vendor) => [vendor.businessKey, false])),
@@ -82,7 +86,15 @@ export function RsvpForm({
     () => tiers.find((tier) => tier.key === tierKey) ?? tiers[0],
     [tierKey, tiers],
   );
-  const subtotalCents = (selected?.priceCents ?? 0) * quantity;
+  const extras = tiers.filter((tier) => tier.key !== tierKey && (extraQuantities[tier.key] ?? 0) > 0)
+    .map((tier) => ({ tier, quantity: extraQuantities[tier.key] }));
+  const totalQuantity = quantity + extras.reduce((sum, item) => sum + item.quantity, 0);
+  const exceedsEventCapacity = eventRemaining !== undefined && totalQuantity > eventRemaining;
+  const waitsForApproval = Boolean(selected?.requiresApproval || (selected?.remaining === 0 && selected.waitlist) ||
+    (exceedsEventCapacity && selected?.waitlist) || extras.some(({ tier }) => tier.requiresApproval || (tier.remaining === 0 && tier.waitlist)));
+  const subtotalCents = (selected?.priceCents ?? 0) * quantity
+    + extras.reduce((sum, item) => sum + item.tier.priceCents * item.quantity, 0);
+  const orderLabel = [`${quantity} × ${selected?.label ?? "Admission"}`, ...extras.map(({ tier, quantity }) => `${quantity} × ${tier.label}`)].join(", ");
   const totalCents = step === "payment" ? quotedTotal ?? subtotalCents : subtotalCents;
 
   useEffect(() => {
@@ -97,8 +109,18 @@ export function RsvpForm({
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     setError(null);
-    if (!selected || ticketLimit(selected) < quantity) {
+    if (!selected || ticketLimit(selected) < quantity || extras.some(({ tier, quantity }) => ticketLimit(tier) < quantity)) {
       setError("There aren’t enough tickets left for that quantity. Please review your tickets.");
+      setStep("details");
+      return;
+    }
+    if (totalQuantity > 8) {
+      setError("Choose up to eight tickets per registration.");
+      setStep("details");
+      return;
+    }
+    if (exceedsEventCapacity && !selected.waitlist) {
+      setError("There aren’t enough spots left for this order. Choose fewer tickets.");
       setStep("details");
       return;
     }
@@ -112,6 +134,7 @@ export function RsvpForm({
         phone: String(formData.get("phone") ?? ""),
         tierKey,
         ticketQuantity: quantity,
+        additionalTickets: extras.map(({ tier, quantity }) => ({ tierKey: tier.key, quantity })),
         notes: String(formData.get("notes") ?? ""),
         guestNote: String(formData.get("guestNote") ?? ""),
         showOnGuestWall: formData.get("showOnGuestWall") === "on",
@@ -135,7 +158,8 @@ export function RsvpForm({
         try {
           const quote = await requestJson<{ totalCents: number }>(`/api/experiences/events/${slug}/quote`, {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode, unlockCode }),
+            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode, unlockCode,
+              additionalTickets: guestDetails.additionalTickets }),
           }, fallback);
           checkoutTotal = quote.totalCents;
         } catch (failure) {
@@ -185,6 +209,7 @@ export function RsvpForm({
         amountPaidCents: payload.amountPaidCents,
         ticketQuantity: payload.ticketQuantity,
         tierLabel: payload.tierLabel,
+        ticketSummary: payload.ticketSummary,
         paymentLast4: payload.paymentLast4 || undefined,
         paymentBrand: payload.paymentBrand || undefined,
       });
@@ -209,7 +234,7 @@ export function RsvpForm({
         <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-slate-500">You are in</p>
         <h2 className="mt-2 font-display text-3xl">Tickets confirmed</h2>
         <p className="mt-3 text-sm leading-6 text-slate-700">
-          {receipt.ticketQuantity} × {receipt.tierLabel} · {formatTicketPrice(receipt.amountPaidCents)}
+          {receipt.ticketSummary} · {formatTicketPrice(receipt.amountPaidCents)}
           {receipt.amountPaidCents === 0
             ? " · no payment required"
             : receipt.paymentLast4
@@ -253,9 +278,10 @@ export function RsvpForm({
               key={tier.key}
               type="button"
               disabled={soldOut}
-              onClick={() => {
-                setTierKey(tier.key);
-                setQuantity((current) => Math.min(current, ticketLimit(tier)));
+                onClick={() => {
+                  setTierKey(tier.key);
+                  setQuantity((current) => Math.min(current, ticketLimit(tier)));
+                  setExtraQuantities((current) => ({ ...current, [tier.key]: 0 }));
               }}
               className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
                 active
@@ -294,6 +320,21 @@ export function RsvpForm({
         <Field label="Email" name="email" type="email" required autoComplete="email" />
         <Field label="Phone" name="phone" type="tel" required autoComplete="tel" placeholder="239-555-0100" />
       </div>
+
+      {available.filter((tier) => tier.key !== tierKey).length ? (
+        <details className="space-y-2 rounded-xl border border-slate-200 p-3">
+          <summary className="cursor-pointer text-sm font-medium">Add other ticket types</summary>
+          {available.filter((tier) => tier.key !== tierKey).map((tier) => (
+            <label key={tier.key} className="flex items-center justify-between gap-3 text-sm">
+              <span>{tier.label} · {formatTicketPrice(tier.priceCents)}</span>
+              <select value={extraQuantities[tier.key] ?? 0} className="rounded-md border px-2 py-1"
+                onChange={(event) => setExtraQuantities((current) => ({ ...current, [tier.key]: Number(event.target.value) }))}>
+                {Array.from({ length: Math.min(8, ticketLimit(tier)) + 1 }, (_, count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </label>
+          ))}
+        </details>
+      ) : null}
 
       {questions.map(({ id, label, required, options }) => options.length ? (
         <label key={id} className="block space-y-1 text-sm">
@@ -355,13 +396,13 @@ export function RsvpForm({
       {step === "payment" ? (
         <>
         <div className="rounded-2xl bg-slate-100 px-4 py-3 text-sm">
-          <p className="font-medium">{quantity} × {selected?.label} · {formatTicketPrice(totalCents)}</p>
+          <p className="font-medium">{orderLabel} · {formatTicketPrice(totalCents)}</p>
           <p className="mt-1 break-words text-slate-600">{details?.fullName} · {details?.email}</p>
         </div>
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
           <p className="text-sm text-slate-600">
-            {selected?.requiresApproval || (selected?.remaining === 0 && selected.waitlist)
+            {waitsForApproval
               ? "Your card is authorized now and charged only if the host approves your request."
               : "Your card is charged when you buy tickets."} Demo mode accepts Visa test card{" "}
             <span className="font-mono">4242 4242 4242 4242</span>.
