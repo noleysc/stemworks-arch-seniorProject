@@ -510,11 +510,24 @@ model EventRegistration {
   smsReminderDisclosure String?
   registrationAnswers String?
   promoCode        String?
+  refundedCents    Int             @default(0)
+  refunds          EventRefund[]
   messages         OutboundMessage[]
 
   @@unique([eventId, guestId])
   @@unique([confirmationCode])
   @@index([eventId, status])
+}
+
+model EventRefund {
+  id             String            @id
+  registrationId String
+  registration   EventRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  paymentRef     String
+  amountCents    Int
+  completedAt    DateTime?
+
+  @@index([registrationId, completedAt])
 }
 
 model VendorConsent {

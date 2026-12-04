@@ -22,7 +22,7 @@ export function TicketControls({ ticket, onChange }: {
       <p className="text-xs text-slate-600">Sale dates use the event’s time zone.</p>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={ticket.requiresApproval ?? false} onChange={(event) => onChange({ requiresApproval: event.target.checked })} />
-        Require approval for free tickets
+        Require approval
       </label>
     </details>
   );

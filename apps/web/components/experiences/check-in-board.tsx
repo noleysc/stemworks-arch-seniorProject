@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TicketScanner } from "@/components/experiences/ticket-scanner";
+import { TicketRefund } from "@/components/experiences/ticket-refund";
 import { registrationStatusLabel } from "@/lib/experiences/catalog";
 import { guestListToCsv, type GuestRegistration } from "@/lib/experiences/guest-list";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
@@ -128,13 +129,16 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
                       </dl>
                     </details>
                   ) : null}
+                  {canExport && row.amountPaidCents > row.refundedCents ? (
+                    <TicketRefund registrationId={row.id} remainingCents={row.amountPaidCents - row.refundedCents} pendingCents={row.pendingRefundCents} />
+                  ) : null}
                 </div>
                 {row.status === "attended" ? (
                   <span className="text-sm text-slate-500">Checked in</span>
-                ) : canExport && ["pending", "waitlisted"].includes(row.status) ? (
+                ) : canExport && ["pending", "waitlisted", "approving", "declining"].includes(row.status) ? (
                   <div className="flex gap-2">
-                    <Button disabled={pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button>
-                    <Button variant="outline" disabled={pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button>
+                    {row.status !== "declining" ? <Button disabled={pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button> : null}
+                    {row.status !== "approving" ? <Button variant="outline" disabled={pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button> : null}
                   </div>
                 ) : occupiedStatuses.includes(row.status) ? (
                   <button

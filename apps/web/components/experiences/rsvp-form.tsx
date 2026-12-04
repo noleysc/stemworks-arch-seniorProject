@@ -350,7 +350,9 @@ export function RsvpForm({
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
           <p className="text-sm text-slate-600">
-            Card is charged when you buy tickets. Demo mode accepts Visa test card{" "}
+            {selected?.requiresApproval || (selected?.remaining === 0 && selected.waitlist)
+              ? "Your card is authorized now and charged only if the host approves your request."
+              : "Your card is charged when you buy tickets."} Demo mode accepts Visa test card{" "}
             <span className="font-mono">4242 4242 4242 4242</span>.
           </p>
           <Field label="Name on card" name="cardholderName" required autoComplete="cc-name" />

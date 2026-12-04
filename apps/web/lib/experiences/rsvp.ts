@@ -12,7 +12,7 @@ import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
 import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
-import { occupiedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
+import { reservedStatuses, saleStatus } from "@/lib/experiences/ticket-availability";
 import { ticketTotal } from "@/lib/experiences/event-promo";
 
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
@@ -29,7 +29,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
       vendors: true,
       tiers: true,
       registrations: {
-        where: { status: { in: occupiedStatuses } },
+        where: { status: { in: reservedStatuses } },
         select: { id: true, ticketQuantity: true, tierId: true },
       },
     },
@@ -103,10 +103,10 @@ async function purchaseTickets(
   if (input.ticketQuantity > Math.min(event.capacity, tier.quantityAvailable)) {
     throw new PublicError("Choose fewer tickets for this ticket type.", 409);
   }
-  if (soldOut && (!event.waitlistEnabled || amountDueCents > 0)) {
+  if (soldOut && !event.waitlistEnabled) {
     throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
   }
-  const status = soldOut ? "waitlisted" : tier.requiresApproval && amountDueCents === 0 ? "pending" : "confirmed";
+  const status = soldOut ? "waitlisted" : tier.requiresApproval ? "pending" : "confirmed";
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
@@ -138,13 +138,14 @@ async function purchaseTickets(
     throw new PublicError("Payment is required for paid tickets. Enter your card details.");
   }
 
-  const charge = status === "confirmed" ? await chargeTicketPayment({
+  const charge = status === "confirmed" || amountDueCents > 0 ? await chargeTicketPayment({
     amountCents: amountDueCents,
     email,
     phone,
     fullName: input.fullName,
     description: `${event.title} · ${tier.label} × ${input.ticketQuantity}`,
     card: amountDueCents > 0 ? input.payment : null,
+    authorizeOnly: status !== "confirmed",
   }) : null;
 
   const registration = await saveRegistrationWithUniqueCode({
@@ -157,13 +158,14 @@ async function purchaseTickets(
       partySize: input.ticketQuantity,
       ticketQuantity: input.ticketQuantity,
       amountDueCents,
-      amountPaidCents: charge?.amountCents ?? 0,
+      amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
+      refundedCents: 0,
       confirmationCode: status === "confirmed" ? confirmationCode : null,
       paymentRef: charge?.paymentRef ?? null,
-      paymentStatus: status !== "confirmed" ? "unpaid" : amountDueCents === 0 ? "comped" : "paid",
+      paymentStatus: status !== "confirmed" ? (charge ? "authorized" : "unpaid") : amountDueCents === 0 ? "comped" : "paid",
       paymentBrand: charge?.last4 ? charge.brand : null,
       paymentLast4: charge?.last4 || null,
-      paidAt: charge?.paidAt ?? null,
+      paidAt: status === "confirmed" ? charge?.paidAt ?? null : null,
       tierId: tier.id,
       showOnGuestWall: input.showOnGuestWall,
       wallName: wallFirstName(input.fullName),
@@ -234,7 +236,7 @@ async function purchaseTickets(
     eventSlug: event.slug,
     status,
     confirmationCode,
-    amountPaidCents: charge?.amountCents ?? 0,
+    amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
     ticketQuantity: input.ticketQuantity,
     tierLabel: tier.label,
     paymentRef: charge?.paymentRef ?? null,

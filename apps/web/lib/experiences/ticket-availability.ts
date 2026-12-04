@@ -11,6 +11,7 @@ export const ticketAvailabilitySchema = z.object({
 });
 
 export const occupiedStatuses = ["registered", "confirmed", "attended", "no_show"];
+export const reservedStatuses = [...occupiedStatuses, "approving"];
 
 export function ticketAvailability(input: z.input<typeof ticketAvailabilitySchema>) {
   const salesStart = input.salesStart || null;

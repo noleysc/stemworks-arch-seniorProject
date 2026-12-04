@@ -140,6 +140,7 @@ export async function listRegistrations(eventId: string) {
       guest: true,
       tier: true,
       consents: { include: { vendor: true } },
+      refunds: { where: { completedAt: null }, select: { amountCents: true }, take: 1 },
     },
     orderBy: [{ createdAt: "asc" }],
   });
@@ -149,6 +150,8 @@ export async function listRegistrations(eventId: string) {
     partySize: row.partySize,
     ticketQuantity: row.ticketQuantity,
     amountPaidCents: row.amountPaidCents,
+    refundedCents: row.refundedCents,
+    pendingRefundCents: row.refunds[0]?.amountCents ?? null,
     confirmationCode: row.confirmationCode,
     notes: row.notes,
     checkedInAt: row.checkedInAt?.toISOString() ?? null,

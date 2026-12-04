@@ -230,8 +230,8 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
               priceCents: tier.priceCents,
               remaining: Math.min(tier.remaining, Math.max(0, event.capacity - event.ticketCount)),
               saleStatus: saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE),
-              waitlist: event.waitlistEnabled && tier.priceCents === 0,
-              requiresApproval: tier.requiresApproval && tier.priceCents === 0,
+              waitlist: event.waitlistEnabled,
+              requiresApproval: tier.requiresApproval,
             }))}
           />
         ) : (
