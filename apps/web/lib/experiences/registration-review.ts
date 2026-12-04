@@ -5,8 +5,9 @@ import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker
 import { settleTicketAuthorization } from "@/lib/experiences/payments";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
 import { reservedStatuses } from "@/lib/experiences/ticket-availability";
+import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
 
-export async function reviewRegistration(registrationId: string, action: "approve" | "decline", ventureId: string, stripeKey?: string) {
+export async function reviewRegistration(registrationId: string, action: "approve" | "decline", ventureId: string, stripeKey?: string, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const interim = action === "approve" ? "approving" : "declining";
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.eventRegistration.findFirst({
@@ -38,14 +39,14 @@ export async function reviewRegistration(registrationId: string, action: "approv
     await settleTicketAuthorization(result.paymentRef!, action === "approve" ? "capture" : "cancel", stripeKey);
   }
 
-  const config = emailConfig();
+  const config = emailConfig(desk);
   const reviewed = await prisma.$transaction(async (tx) => {
     const row = await tx.eventRegistration.findUniqueOrThrow({ where: { id: result.id } });
     if (row.status !== interim) return row;
     if (action === "decline") {
       return tx.eventRegistration.update({ where: { id: row.id }, data: { status: "declined", paymentStatus: "unpaid" } });
     }
-    const confirmationCode = await nextConfirmationCode(tx);
+    const confirmationCode = await nextConfirmationCode(tx, desk);
     return tx.eventRegistration.update({
       where: { id: row.id },
       data: {
@@ -56,7 +57,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
     });
   });
   if (reviewed.confirmationCode && config?.provider === "gmail") {
-    await sendTicketEmail(reviewed.confirmationCode, config).catch(() => console.warn("Ticket email dispatch could not finish."));
+    await sendTicketEmail(reviewed.confirmationCode, config, desk).catch(() => console.warn("Ticket email dispatch could not finish."));
   }
   return { status: reviewed.status };
 }

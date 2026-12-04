@@ -1,18 +1,19 @@
 import { redirect } from "next/navigation";
 import { unsubscribeMarketing } from "@/lib/experiences/marketing";
-import { verifyUnsubscribeToken } from "@/lib/experiences/messaging-config";
+import { unsubscribeSecretFor, verifyUnsubscribeToken } from "@/lib/experiences/messaging-config";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-export default function UnsubscribePage({ params, searchParams }: { params: { token: string }; searchParams: { done?: string } }) {
+export default function UnsubscribePage({ params, searchParams }: { params: { token: string }; searchParams: { done?: string; desk?: string } }) {
   const { token } = params;
-  const secret = process.env.MESSAGING_UNSUBSCRIBE_SECRET;
+  const desk = searchParams.desk === "jade" ? "jade" : "pampered_soul";
+  const secret = unsubscribeSecretFor(desk);
   const valid = Boolean(secret && verifyUnsubscribeToken(token, secret));
   async function unsubscribe() {
     "use server";
-    const done = await unsubscribeMarketing(token);
-    redirect(`/unsubscribe/marketing/${token}?done=${done ? "yes" : "missing"}`);
+    const done = await unsubscribeMarketing(token, desk);
+    redirect(`/unsubscribe/marketing/${token}?done=${done ? "yes" : "missing"}${desk === "jade" ? "&desk=jade" : ""}`);
   }
   return <main className="mx-auto max-w-lg px-5 py-14">
     <h1 className="font-display text-4xl">Email preferences</h1>

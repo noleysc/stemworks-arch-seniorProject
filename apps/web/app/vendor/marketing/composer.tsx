@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { sendCampaign } from "./actions";
+import type { EventDesk } from "@/lib/experiences/event-desks";
 
 const button = "rounded-lg bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50";
 
-export function CampaignComposer({ id, recipientCount, senderName, mailingAddress }: {
-  id: string; recipientCount: number; senderName: string; mailingAddress: string;
+export function CampaignComposer({ id, recipientCount, senderName, mailingAddress, workspace }: {
+  id: string; recipientCount: number; senderName: string; mailingAddress: string; workspace: EventDesk;
 }) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -25,7 +26,7 @@ export function CampaignComposer({ id, recipientCount, senderName, mailingAddres
         <button type="button" className={button} disabled={pending || !recipientCount} onClick={async () => {
           setPending(true); setError("");
           try {
-            const result = await sendCampaign({ id, subject, body });
+            const result = await sendCampaign({ id, subject, body }, workspace);
             if (result?.error) setError(result.error);
           } catch { setError("We couldn’t queue that email. Try again."); }
           finally { setPending(false); }

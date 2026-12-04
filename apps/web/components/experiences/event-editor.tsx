@@ -19,6 +19,7 @@ import type { ExperienceEventRecord } from "@/lib/experiences/events";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { eventTimeInput } from "@/lib/experiences/event-time";
+import { EVENT_DESKS, eventApi } from "@/lib/experiences/event-desks";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL, type SpaService } from "@/lib/experiences/spa-menu";
 
 type DraftTier = TicketControlsValue & {
@@ -43,6 +44,7 @@ function centsToDollars(cents: number) {
 
 export function EventEditor({ event, canClone, promos }: { event: ExperienceEventRecord; canClone: boolean; promos: EventPromo[] }) {
   const router = useRouter();
+  const config = EVENT_DESKS[event.desk];
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cloneError, setCloneError] = useState<string | null>(null);
@@ -86,7 +88,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey(service.key);
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary`, {
+      await requestJson(eventApi(`events/${event.slug}/itinerary`, event.desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serviceKey: service.key, startsAtLabel: startsAtLabelValue }),
@@ -105,7 +107,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey("moment");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary`, {
+      await requestJson(eventApi(`events/${event.slug}/itinerary`, event.desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -127,7 +129,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey(id);
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary/${id}`, { method: "DELETE" }, "We couldn’t remove that itinerary item. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/itinerary/${id}`, event.desk), { method: "DELETE" }, "We couldn’t remove that itinerary item. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t remove that itinerary item. Please try again."));
@@ -140,7 +142,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey("save");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}`, {
+      await requestJson(eventApi(`events/${event.slug}`, event.desk), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -180,7 +182,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey("publish");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/publish`, { method: "POST" }, "We couldn’t publish your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/publish`, event.desk), { method: "POST" }, "We couldn’t publish your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t publish your event. Please try again."));
@@ -193,7 +195,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey("unpublish");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/unpublish`, { method: "POST" }, "We couldn’t unpublish your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/unpublish`, event.desk), { method: "POST" }, "We couldn’t unpublish your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t unpublish your event. Please try again."));
@@ -207,7 +209,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setPendingKey("cancel");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/cancel`, { method: "POST" }, "We couldn’t cancel your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/cancel`, event.desk), { method: "POST" }, "We couldn’t cancel your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t cancel your event. Please try again."));
@@ -222,11 +224,11 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     setCloneError(null);
     try {
       const { event: copy } = await requestJson<{ event: { slug: string } }>(
-        `/api/experiences/events/${event.slug}/clone`,
+        eventApi(`events/${event.slug}/clone`, event.desk),
         { method: "POST" },
         fallback,
       );
-      router.push(`/thepamperedsoul/${copy.slug}`);
+      router.push(`${config.base}/${copy.slug}`);
     } catch (err) {
       setCloneError(requestErrorMessage(err, fallback));
       setPendingKey(null);
@@ -237,7 +239,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
     <div className="space-y-8">
       <div className="flex flex-wrap gap-3">
         <Link
-          href={`/thepamperedsoul/${event.slug}/preview`}
+          href={`${config.base}/${event.slug}/preview`}
           className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
         >
           Preview event page
@@ -467,10 +469,10 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
         <div className="space-y-6">
           <section className="space-y-4 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             <div>
-              <h2 className="font-display text-2xl">Treatments at this event</h2>
+              <h2 className="font-display text-2xl">{config.spa ? "Treatments at this event" : "Event itinerary"}</h2>
             </div>
             {event.itinerary.length === 0 ? (
-              <p className="text-sm text-slate-600">No treatments yet. Add a massage or facial from the menu.</p>
+              <p className="text-sm text-slate-600">{config.spa ? "No treatments yet. Add a massage or facial from the menu." : "No itinerary items yet."}</p>
             ) : (
               <ol className="space-y-3">
                 {event.itinerary.map((item) => (
@@ -518,7 +520,7 @@ export function EventEditor({ event, canClone, promos }: { event: ExperienceEven
             ) : null}
           </section>
 
-          {!cancelled ? (
+          {!cancelled && config.spa ? (
             <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
               <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
               <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={Boolean(pendingKey)} />

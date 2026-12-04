@@ -215,7 +215,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
         {checkoutEnabled ? (
           <RsvpForm
             questions={event.registrationQuestions}
-            smsRemindersEnabled={Boolean(emailConfig() && smsConfig())}
+            smsRemindersEnabled={Boolean(emailConfig(event.desk) && smsConfig(event.desk))}
             slug={event.slug}
             disclosureText={event.disclosureText}
             vendors={event.vendors.map((vendor) => ({

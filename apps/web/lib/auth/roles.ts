@@ -94,6 +94,7 @@ function employeeNav(venture: VentureKey): NavItem[] {
       { href: "/jade/products", label: "Products", description: "Finished goods" },
       { href: "/jade/batches", label: "Batches", description: "Pour and release" },
       { href: "/jade/orders", label: "Orders", description: "Open orders" },
+      { href: "/jade/events", label: "Events", description: "Jade Experiences and check-in" },
     ];
   }
   return [
@@ -267,7 +268,8 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export function roleAllowsPath(role: AppRole, pathname: string, venture: VentureKey): boolean {
-  if (pathname.startsWith("/e/") || pathname === "/book" || pathname.startsWith("/book/")) {
+  if (pathname.startsWith("/e/")) return true;
+  if (pathname === "/book" || pathname.startsWith("/book/")) {
     return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "employee");
   }
   if (pathname === "/") return true;

@@ -166,7 +166,7 @@ export async function bookServiceAppointment(
     }
   }
   const guest = await prisma.guestProfile.upsert({
-    where: { email },
+    where: { eventDesk_email: { eventDesk: "pampered_soul", email } },
     update: {
       fullName: input.clientName,
       phone: input.clientPhone.trim(),
@@ -535,6 +535,7 @@ export async function listSpaClients(query?: string) {
 
   const guests = await prisma.guestProfile.findMany({
     where: {
+      eventDesk: "pampered_soul",
       OR: [
         { appointments: { some: { ventureId: venture.id } } },
         ...(query
@@ -606,10 +607,10 @@ export async function listSpaClients(query?: string) {
 export async function updateSpaClient(raw: z.input<typeof updateClientSchema>) {
   const input = updateClientSchema.parse(raw);
   const email = input.email.toLowerCase();
-  const guest = await prisma.guestProfile.findUnique({ where: { email } });
+  const guest = await prisma.guestProfile.findUnique({ where: { eventDesk_email: { eventDesk: "pampered_soul", email } } });
   if (!guest) throw new PublicError("That client was not found.");
   const updated = await prisma.guestProfile.update({
-    where: { email },
+    where: { id: guest.id },
     data: {
       ...(input.fullName ? { fullName: input.fullName } : {}),
       ...(input.phone !== undefined ? { phone: input.phone?.trim() || null } : {}),

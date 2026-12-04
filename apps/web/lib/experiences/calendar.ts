@@ -4,20 +4,26 @@ import { listAppointments } from "@/lib/experiences/appointments";
 import type { CalendarItem } from "@/lib/experiences/calendar-shared";
 import { listExperienceEvents } from "@/lib/experiences/events";
 import { prisma } from "@/lib/db";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
 
 export type { CalendarItem } from "@/lib/experiences/calendar-shared";
 export { buildMonthGrid, monthBounds } from "@/lib/experiences/calendar-shared";
 
-export async function listCalendarItems(from: string, to: string): Promise<CalendarItem[]> {
+export async function listCalendarItems(from: string, to: string, desk: EventDesk = DEFAULT_EVENT_DESK): Promise<CalendarItem[]> {
+  const config = EVENT_DESKS[desk];
+  const venture = await eventVenture(desk);
   const [events, appointments, registrations] = await Promise.all([
-    listExperienceEvents(),
-    listAppointments({ from, to }),
+    listExperienceEvents(desk),
+    config.spa ? listAppointments({ from, to }) : [],
     prisma.eventRegistration.findMany({
       where: {
-        status: { not: "cancelled" },
+        status: { in: occupiedStatuses },
         event: {
           startsOn: { gte: from, lte: to },
           status: { in: ["open", "full", "completed"] },
+          ventureId: venture.id,
         },
       },
       include: {
@@ -41,7 +47,7 @@ export async function listCalendarItems(from: string, to: string): Promise<Calen
       timeLabel: event.startsAtLabel,
       title: event.title,
       detail: `${event.ticketCount}/${event.capacity} tickets · ${event.statusLabel}`,
-      href: `/thepamperedsoul/${event.slug}`,
+      href: `${config.base}/${event.slug}`,
       status: event.status,
     });
   }
@@ -72,7 +78,7 @@ export async function listCalendarItems(from: string, to: string): Promise<Calen
       timeLabel: registration.event.startsAtLabel,
       title: registration.guest.fullName,
       detail: `${registration.event.title}${registration.tier ? ` · ${registration.tier.label}` : ""} · ${registration.ticketQuantity} ticket${registration.ticketQuantity === 1 ? "" : "s"}`,
-      href: `/thepamperedsoul/${registration.event.slug}`,
+      href: `${config.base}/${registration.event.slug}`,
       status: registration.status,
     });
   }

@@ -9,6 +9,7 @@ import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { listCrmContacts } from "@/lib/experiences/crm";
 import { listExperienceEvents } from "@/lib/experiences/events";
 import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
+import { EVENT_DESKS, messagingPage } from "@/lib/experiences/event-desks";
 
 const DEMO_VENDOR_KEY: Record<VentureKey, string> = {
   pampered_soul: "jade_haven",
@@ -19,14 +20,16 @@ const DEMO_VENDOR_KEY: Record<VentureKey, string> = {
 export async function VendorHome() {
   const session = getDemoSession();
   const venture = session.activeVenture;
-  const identity = venture === "pampered_soul" && liveMessagingAuthRequired() ? await messagingIdentity() : null;
+  const desk = venture === "diaz_ventures" ? "jade" : "pampered_soul";
+  const config = EVENT_DESKS[desk];
+  const identity = venture !== "luminary" && liveMessagingAuthRequired(desk) ? await messagingIdentity(desk) : null;
   const businessKey = identity?.vendor?.businessKey ?? DEMO_VENDOR_KEY[venture];
   const { persona, ventureName } = {
     persona: session.definition.persona,
     ventureName: session.definition.ventureName,
   };
 
-  if (venture !== "pampered_soul") {
+  if (venture === "luminary") {
     return (
       <div className="space-y-6">
         <div className="max-w-2xl">
@@ -39,22 +42,20 @@ export async function VendorHome() {
           <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Demo partner</p>
           <p className="mt-2 font-display text-3xl text-stone-950">{businessNameFromKey(businessKey)}</p>
           <p className="mt-2 text-sm text-stone-600">
-            {venture === "luminary"
-              ? "Outlet and AV partners attach to Luminary events when that feed is wired."
-              : "Supply partners attach to Jade purchase orders when that feed is wired."}
+            Outlet and AV partners attach to Luminary events when that feed is wired.
           </p>
         </div>
       </div>
     );
   }
 
-  if (liveMessagingAuthRequired() && !identity?.vendor && !identity?.operator) return (
-    <p className="text-sm">Use your vendor account to <Link className="underline" href="/vendor/marketing">sign in to Messaging</Link> and view your business.</p>
+  if (liveMessagingAuthRequired(desk) && !identity?.vendor && !identity?.operator) return (
+    <p className="text-sm">Use your vendor account to <Link className="underline" href={messagingPage(desk)}>sign in to Messaging</Link> and view your business.</p>
   );
 
   const [events, contacts] = await Promise.all([
-    listExperienceEvents(),
-    listCrmContacts(businessKey),
+    listExperienceEvents(desk),
+    listCrmContacts(businessKey, desk),
   ]);
 
   const participating = events
@@ -70,7 +71,7 @@ export async function VendorHome() {
         <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vendor · {ventureName}</p>
         <h1 className="mt-1 font-display text-4xl text-stone-950">{persona}</h1>
         <p className="mt-2 text-sm leading-6 text-stone-600">
-          Participating-business view for Pampered Soul events and marketing subscribers.
+          Participating-business view for {config.name} events and marketing subscribers.
         </p>
       </div>
 
@@ -89,7 +90,7 @@ export async function VendorHome() {
         <h2 className="font-display text-2xl">Your events</h2>
         {participating.length === 0 ? (
           <p className="mt-3 text-sm text-stone-600">
-            You are not on any event yet. When The Pampered Soul adds Jade Haven as a vendor, it shows here.
+            No events have added your business as a vendor yet.
           </p>
         ) : (
           <ul className="mt-4 space-y-4">
@@ -102,7 +103,7 @@ export async function VendorHome() {
                   </p>
                 </div>
                 <Link
-                  href={`/vendor/events/${event.slug}?business=${businessKey}`}
+                   href={`/vendor/events/${event.slug}?business=${encodeURIComponent(businessKey)}${desk === "jade" ? "&desk=jade" : ""}`}
                   className="rounded-full bg-stone-950 px-3 py-1.5 text-sm text-white"
                 >
                   Guest list

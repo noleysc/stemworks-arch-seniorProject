@@ -5,7 +5,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { wallFirstName } from "@/lib/experiences/catalog";
 import { cardPaymentSchema, chargeTicketPayment, paymentMode } from "@/lib/experiences/payments";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventDeskForVenture, eventStripeKey, eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
@@ -28,6 +29,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     include: {
       vendors: true,
       tiers: true,
+      venture: { select: { key: true } },
       registrations: {
         where: { status: { in: reservedStatuses } },
         select: { id: true, ticketQuantity: true, tierId: true },
@@ -35,12 +37,13 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     },
   });
   if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
-  const config = emailConfig();
+  const desk = eventDeskForVenture(event.venture.key);
+  const config = emailConfig(desk);
   const gmail = config?.provider === "gmail" ? config : null;
-  const receipt = await purchaseTickets(event, input, { queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig()) });
+  const receipt = await purchaseTickets(event, input, desk, { queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig(desk)) });
   if (gmail && receipt.confirmationCode) {
     try {
-      await sendTicketEmail(receipt.confirmationCode, gmail);
+      await sendTicketEmail(receipt.confirmationCode, gmail, desk);
     } catch {
       // The saved ticket and queued message are still available if dispatch could not start.
       console.warn("Ticket email dispatch could not finish. Check the outbound message queue.");
@@ -52,6 +55,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
 async function purchaseTickets(
   event: {
     id: string;
+    ventureId: string;
     slug: string;
     title: string;
     capacity: number;
@@ -76,6 +80,7 @@ async function purchaseTickets(
     registrations: { id: string; ticketQuantity: number; tierId: string | null }[];
   },
   input: z.infer<typeof rsvpInputSchema>,
+  desk: EventDesk,
   messaging: { queueTicketEmail: boolean; smsEnabled: boolean },
 ) {
   if (!["open", "full"].includes(event.status)) throw new PublicError("Tickets are sold out or closed for this event.", 409);
@@ -113,7 +118,7 @@ async function purchaseTickets(
   const smsReminderPhone = input.smsReminder && messaging.smsEnabled ? reminderPhone(phone) : null;
 
   const guest = await prisma.guestProfile.upsert({
-    where: { email },
+    where: { eventDesk_email: { eventDesk: desk, email } },
     update: {
       fullName: input.fullName,
       phone,
@@ -121,6 +126,7 @@ async function purchaseTickets(
     },
     create: {
       email,
+      eventDesk: desk,
       fullName: input.fullName,
       phone,
       networkOptIn: input.networkOptIn,
@@ -146,11 +152,13 @@ async function purchaseTickets(
     description: `${event.title} · ${tier.label} × ${input.ticketQuantity}`,
     card: amountDueCents > 0 ? input.payment : null,
     authorizeOnly: status !== "confirmed",
+    stripeKey: eventStripeKey(desk),
   }) : null;
 
   const registration = await saveRegistrationWithUniqueCode({
     existingId: existing?.id ?? null,
     eventId: event.id,
+    desk,
     guestId: guest.id,
     queueTicketEmail: messaging.queueTicketEmail && status === "confirmed",
     build: (confirmationCode) => ({
@@ -215,6 +223,7 @@ async function purchaseTickets(
 
     if (granted) {
       await upsertCrmContact({
+        ventureId: event.ventureId,
         businessKey: vendor.businessKey,
         guestId: guest.id,
         fullName: input.fullName,
@@ -242,7 +251,7 @@ async function purchaseTickets(
     paymentRef: charge?.paymentRef ?? null,
     paymentBrand: charge?.last4 ? charge.brand : null,
     paymentLast4: charge?.last4 || null,
-    paymentMode: charge?.mode ?? paymentMode(),
+    paymentMode: charge?.mode ?? paymentMode(eventStripeKey(desk)),
   };
 }
 
@@ -250,16 +259,17 @@ export async function revokeVendorConsent(input: {
   guestEmail: string;
   businessKey: string;
   source?: string;
-}) {
+}, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const venture = await eventVenture(desk);
   const guest = await prisma.guestProfile.findUnique({
-    where: { email: input.guestEmail.toLowerCase() },
+    where: { eventDesk_email: { eventDesk: desk, email: input.guestEmail.toLowerCase() } },
   });
   if (!guest) throw new PublicError("No guest was found with that email address. Check the address and try again.", 404);
 
   const consents = await prisma.vendorConsent.findMany({
     where: {
       guestId: guest.id,
-      vendor: { businessKey: input.businessKey },
+      vendor: { businessKey: input.businessKey, event: { ventureId: venture.id } },
       granted: true,
       revokedAt: null,
     },
@@ -274,7 +284,7 @@ export async function revokeVendorConsent(input: {
   }
 
   const contacts = await prisma.businessCrmContact.findMany({
-    where: { guestId: guest.id, businessKey: input.businessKey, status: "active" },
+    where: { ventureId: venture.id, guestId: guest.id, businessKey: input.businessKey, status: "active" },
   });
   for (const contact of contacts) {
     await prisma.businessCrmContact.update({
@@ -303,6 +313,7 @@ export async function revokeVendorConsent(input: {
 }
 
 async function upsertCrmContact(input: {
+  ventureId: string;
   businessKey: string;
   guestId: string;
   fullName: string;
@@ -311,12 +322,10 @@ async function upsertCrmContact(input: {
   sourceEventId: string;
   sourceVendorId: string;
 }) {
-  const venture = await ensurePamperedEvents();
-
   return prisma.businessCrmContact.upsert({
     where: {
       ventureId_businessKey_guestId: {
-        ventureId: venture.id,
+        ventureId: input.ventureId,
         businessKey: input.businessKey,
         guestId: input.guestId,
       },
@@ -331,7 +340,7 @@ async function upsertCrmContact(input: {
       lastInteraction: "Granted marketing consent at ticket purchase",
     },
     create: {
-      ventureId: venture.id,
+      ventureId: input.ventureId,
       businessKey: input.businessKey,
       guestId: input.guestId,
       fullName: input.fullName,
@@ -347,13 +356,14 @@ async function upsertCrmContact(input: {
 }
 
 /** Globally unique. confirmationCode is unique across all events, not per event. */
-export async function nextConfirmationCode(client: Pick<typeof prisma, "eventRegistration"> = prisma) {
+export async function nextConfirmationCode(client: Pick<typeof prisma, "eventRegistration"> = prisma, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const year = new Date().getUTCFullYear();
-  const total = await client.eventRegistration.count();
+  const prefix = `${EVENT_DESKS[desk].code}-${year}`;
+  const total = await client.eventRegistration.count({ where: { confirmationCode: { startsWith: prefix } } });
 
   for (let offset = 0; offset < 32; offset += 1) {
     const seq = String(total + 1 + offset).padStart(4, "0");
-    const code = `PS-${year}-${seq}`;
+    const code = `${prefix}-${seq}`;
     const taken = await client.eventRegistration.findUnique({ where: { confirmationCode: code } });
     if (!taken) return code;
   }
@@ -362,17 +372,18 @@ export async function nextConfirmationCode(client: Pick<typeof prisma, "eventReg
     const suffix = Math.floor(Math.random() * 1_000_000)
       .toString()
       .padStart(6, "0");
-    const code = `PS-${year}-${suffix}`;
+    const code = `${prefix}-${suffix}`;
     const taken = await client.eventRegistration.findUnique({ where: { confirmationCode: code } });
     if (!taken) return code;
   }
 
-  return `PS-${year}-${Date.now().toString(36).toUpperCase()}`;
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}`;
 }
 
 async function saveRegistrationWithUniqueCode(input: {
   existingId: string | null;
   eventId: string;
+  desk: EventDesk;
   guestId: string;
   queueTicketEmail: boolean;
   build: (confirmationCode: string) => {
@@ -397,7 +408,7 @@ async function saveRegistrationWithUniqueCode(input: {
 }) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const confirmationCode = await nextConfirmationCode();
+    const confirmationCode = await nextConfirmationCode(prisma, input.desk);
     const data = {
       ...input.build(confirmationCode),
       messages: input.queueTicketEmail ? { create: ticketEmail(confirmationCode) } : undefined,

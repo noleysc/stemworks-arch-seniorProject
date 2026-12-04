@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
-import { emailConfig, requireEmailConfig, verifyUnsubscribeToken } from "@/lib/experiences/messaging-config";
+import { emailConfig, requireEmailConfig, unsubscribeSecretFor, verifyUnsubscribeToken } from "@/lib/experiences/messaging-config";
 import { messagingIdentity } from "@/lib/experiences/messaging-auth";
 import { marketingAudience } from "@/lib/experiences/messaging-worker";
-import { DEFAULT_HOST_NAME, PAMPERED_SOUL_BUSINESS_KEY } from "@/lib/experiences/catalog";
 
 export const campaignSchema = z.object({
   id: z.string().uuid(),
@@ -15,24 +15,25 @@ export const campaignSchema = z.object({
 
 type MessagingIdentity = Awaited<ReturnType<typeof messagingIdentity>>;
 
-export function resolveCampaignSender(identity: MessagingIdentity) {
+export function resolveCampaignSender(identity: MessagingIdentity, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const config = EVENT_DESKS[desk];
   const profile = identity?.owner && identity.email ? {
-    businessKey: PAMPERED_SOUL_BUSINESS_KEY,
-    senderName: DEFAULT_HOST_NAME,
+    businessKey: config.businessKey,
+    senderName: config.name,
     replyTo: identity.email,
-    mailingAddress: process.env.MESSAGING_OWNER_MAILING_ADDRESS?.trim() ?? "",
-  } : identity?.vendor?.businessKey !== PAMPERED_SOUL_BUSINESS_KEY ? identity?.vendor : null;
+    mailingAddress: (desk === "jade" ? process.env.JADE_EVENTS_MESSAGING_OWNER_MAILING_ADDRESS : process.env.MESSAGING_OWNER_MAILING_ADDRESS)?.trim() ?? "",
+  } : identity?.vendor?.businessKey !== config.businessKey ? identity?.vendor : null;
   if (!profile) return null;
 
-  const setupMessage = !profile.mailingAddress ? "Add Pampered Soul’s mailing address to enable campaigns." : null;
+  const setupMessage = !profile.mailingAddress ? `Add ${config.name}’s mailing address to enable campaigns.` : null;
   return { profile, setupMessage };
 }
 
-export async function campaignDesk() {
-  const identity = await messagingIdentity();
-  const sender = resolveCampaignSender(identity);
+export async function campaignDesk(desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const identity = await messagingIdentity(desk);
+  const sender = resolveCampaignSender(identity, desk);
   if (!sender) return { identity, desk: null };
-  const venture = await ensurePamperedEvents();
+  const venture = await eventVenture(desk);
   const { businessKey } = sender.profile;
   const [recipientCount, campaigns] = await Promise.all([
     prisma.businessCrmContact.count({ where: marketingAudience(venture.id, businessKey) }),
@@ -41,17 +42,17 @@ export async function campaignDesk() {
       select: { id: true, subject: true, createdAt: true, messages: { select: { status: true } } },
     }),
   ]);
-  return { identity, desk: { sender: sender.profile, recipientCount, campaigns, setupMessage: sender.setupMessage, sendingAddress: emailConfig()?.from } };
+  return { identity, desk: { sender: sender.profile, recipientCount, campaigns, setupMessage: sender.setupMessage, sendingAddress: emailConfig(desk)?.from } };
 }
 
-export async function queueCampaign(raw: unknown) {
-  const config = requireEmailConfig();
-  const sender = resolveCampaignSender(await messagingIdentity());
+export async function queueCampaign(raw: unknown, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const config = requireEmailConfig(desk);
+  const sender = resolveCampaignSender(await messagingIdentity(desk), desk);
   if (!sender) throw new PublicError("Sign in with an authorized owner or vendor account to send email.", 403);
   if (sender.setupMessage) throw new PublicError(sender.setupMessage, 403);
   const { profile } = sender;
   const input = campaignSchema.parse(raw);
-  const venture = await ensurePamperedEvents();
+  const venture = await eventVenture(desk);
   const campaignId = `${venture.id}:${profile.businessKey}:${input.id}`;
   const where = { id: campaignId };
   const existing = await prisma.marketingCampaign.findUnique({ where });
@@ -71,11 +72,11 @@ export async function queueCampaign(raw: unknown) {
   } });
 }
 
-export async function unsubscribeMarketing(token: string) {
-  const secret = process.env.MESSAGING_UNSUBSCRIBE_SECRET;
+export async function unsubscribeMarketing(token: string, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const secret = unsubscribeSecretFor(desk);
   const id = secret && verifyUnsubscribeToken(token, secret);
   if (!id) return false;
-  const venture = await ensurePamperedEvents();
+  const venture = await eventVenture(desk);
   return prisma.$transaction(async (tx) => {
     const contact = await tx.businessCrmContact.findFirst({ where: { id, ventureId: venture.id } });
     if (!contact) return false;

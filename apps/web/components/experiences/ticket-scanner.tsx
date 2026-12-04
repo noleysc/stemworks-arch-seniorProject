@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requestErrorMessage, requestJson } from "@/lib/http";
+import { eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 
-export function TicketScanner({ slug }: { slug: string }) {
+export function TicketScanner({ slug, desk }: { slug: string; desk: EventDesk }) {
   const router = useRouter();
   const video = useRef<HTMLVideoElement>(null);
   const [camera, setCamera] = useState(false);
@@ -73,7 +74,7 @@ export function TicketScanner({ slug }: { slug: string }) {
     const fallback = "We couldn’t check in that ticket. Please try again.";
     try {
       const { name, alreadyCheckedIn } = await requestJson<{ name: string; alreadyCheckedIn: boolean }>(
-        `/api/experiences/events/${slug}/scan`,
+        eventApi(`events/${slug}/scan`, desk),
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) },
         fallback,
       );

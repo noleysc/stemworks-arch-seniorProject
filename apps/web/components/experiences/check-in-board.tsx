@@ -13,15 +13,17 @@ import { TicketRefund } from "@/components/experiences/ticket-refund";
 import { registrationStatusLabel } from "@/lib/experiences/catalog";
 import { guestListToCsv, type GuestRegistration } from "@/lib/experiences/guest-list";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
+import { eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
 const selectClass = "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
+export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk }: {
   eventSlug: string;
   registrations: GuestRegistration[];
   tiers: { id: string; label: string }[];
   canExport: boolean;
+  desk: EventDesk;
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
     setError(null);
     try {
       const review = action !== "check-in";
-      await requestJson(`/api/experiences/registrations/${id}/${review ? "review" : "check-in"}`, {
+      await requestJson(eventApi(`registrations/${id}/${review ? "review" : "check-in"}`, desk), {
         method: "POST",
         ...(review ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) } : {}),
       }, "We couldn’t update this registration. Please try again.");
@@ -71,7 +73,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
         <p className="text-sm text-slate-600">No guests yet. Share the public RSVP link.</p>
       ) : (
         <>
-          <TicketScanner slug={eventSlug} />
+          <TicketScanner slug={eventSlug} desk={desk} />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] lg:items-end">
             <div className="grid gap-1.5">
               <Label htmlFor="guest-search">Search guests</Label>
@@ -130,7 +132,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport }: {
                     </details>
                   ) : null}
                   {canExport && row.amountPaidCents > row.refundedCents ? (
-                    <TicketRefund registrationId={row.id} remainingCents={row.amountPaidCents - row.refundedCents} pendingCents={row.pendingRefundCents} />
+                    <TicketRefund desk={desk} registrationId={row.id} remainingCents={row.amountPaidCents - row.refundedCents} pendingCents={row.pendingRefundCents} />
                   ) : null}
                 </div>
                 {row.status === "attended" ? (

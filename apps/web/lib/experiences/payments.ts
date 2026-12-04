@@ -24,8 +24,8 @@ export type ChargeResult = {
   paidAt: Date;
 };
 
-export function paymentMode(): "stripe" | "demo" {
-  return process.env.STRIPE_SECRET_KEY?.trim() ? "stripe" : "demo";
+export function paymentMode(stripeKey = process.env.STRIPE_SECRET_KEY?.trim()): "stripe" | "demo" {
+  return stripeKey ? "stripe" : "demo";
 }
 
 /** Charge for tickets or spa services. Never persists the full card number. $0 needs no card. */
@@ -51,7 +51,7 @@ export async function chargeTicketPayment(input: {
       brand: "complimentary",
       last4: "",
       amountCents: 0,
-      mode: paymentMode(),
+      mode: paymentMode(input.stripeKey),
       paidAt: new Date(),
     };
   }

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { PublicError } from "@/lib/experiences/errors";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
+import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
 
 const vendorSchema = z.object({
   businessKey: z.string().regex(/^[a-z0-9_]+$/),
@@ -28,22 +29,25 @@ export function messagingAuth() {
   });
 }
 
-export async function messagingIdentity() {
+export async function messagingIdentity(desk: EventDesk = DEFAULT_EVENT_DESK) {
   const auth = messagingAuth();
   if (!auth) return null;
   const { data: { user } } = await auth.auth.getUser();
   if (!user?.email_confirmed_at) return null;
-  const members = JSON.parse(process.env.MESSAGING_VENDOR_MEMBERSHIPS || "{}");
+  const prefix = desk === "jade" ? "JADE_EVENTS_" : "";
+  const members = JSON.parse(process.env[`${prefix}MESSAGING_VENDOR_MEMBERSHIPS`] || "{}");
   const vendor = vendorSchema.safeParse(Object.hasOwn(members, user.id) ? members[user.id] : null);
   const email = user.email?.trim().toLowerCase();
-  const ownerEmail = process.env.MESSAGING_OWNER_EMAIL?.trim().toLowerCase();
+  const ownerEmail = process.env[`${prefix}MESSAGING_OWNER_EMAIL`]?.trim().toLowerCase();
   const owner = Boolean(email && email === ownerEmail);
   const operator = owner ||
-    (process.env.MESSAGING_OPERATOR_IDS || "").split(",").map((id) => id.trim()).includes(user.id);
+    (process.env[`${prefix}MESSAGING_OPERATOR_IDS`] || "").split(",").map((id) => id.trim()).includes(user.id);
   return { owner, operator, email, vendor: vendor.success ? vendor.data : null };
 }
 
-export function liveMessagingAuthRequired() {
+export function liveMessagingAuthRequired(desk: EventDesk = DEFAULT_EVENT_DESK) {
+  if (desk === "jade") return Boolean(process.env.JADE_EVENTS_MESSAGING_REQUIRE_AUTH === "true" ||
+    process.env.JADE_EVENTS_GMAIL_SMTP_APP_PASSWORD || process.env.JADE_EVENTS_STRIPE_SECRET_KEY);
   return Boolean(process.env.MESSAGING_REQUIRE_AUTH === "true" || process.env.RESEND_API_KEY ||
     process.env.GMAIL_SMTP_APP_PASSWORD || process.env.TWILIO_AUTH_TOKEN);
 }
@@ -54,10 +58,10 @@ export async function requireEventOperator() {
   }
 }
 
-export async function requireVendorBusiness(requested: string) {
+export async function requireVendorBusiness(requested: string, desk: EventDesk = DEFAULT_EVENT_DESK) {
   // Demo mode preserves operational roster access, but never exposes contacts.
-  if (!liveMessagingAuthRequired()) return { businessKey: requested, includeEmail: false };
-  const identity = await messagingIdentity();
+  if (!liveMessagingAuthRequired(desk)) return { businessKey: requested, includeEmail: false };
+  const identity = await messagingIdentity(desk);
   if (identity?.operator) return { businessKey: requested, includeEmail: true };
   if (!identity?.vendor || identity.vendor.businessKey !== requested) {
     throw new PublicError("Sign in to Messaging with an account for this vendor.", 403);

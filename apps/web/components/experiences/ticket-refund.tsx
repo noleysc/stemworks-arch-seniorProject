@@ -6,9 +6,10 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requestErrorMessage, requestJson } from "@/lib/http";
+import { eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 
-export function TicketRefund({ registrationId, remainingCents, pendingCents }: {
-  registrationId: string; remainingCents: number; pendingCents: number | null;
+export function TicketRefund({ registrationId, remainingCents, pendingCents, desk }: {
+  registrationId: string; remainingCents: number; pendingCents: number | null; desk: EventDesk;
 }) {
   const router = useRouter();
   const operation = useRef<{ requestId: string; amountCents: number }>();
@@ -27,7 +28,7 @@ export function TicketRefund({ registrationId, remainingCents, pendingCents }: {
     setNotice("");
     const fallback = "We couldn’t refund that ticket. Check its payment status before retrying.";
     try {
-      await requestJson(`/api/experiences/registrations/${registrationId}/refund`, {
+      await requestJson(eventApi(`registrations/${registrationId}/refund`, desk), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation.current),
       }, fallback);
       operation.current = undefined;

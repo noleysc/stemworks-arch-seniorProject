@@ -3,7 +3,8 @@ import type { OutboundMessage } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { formatEventWhen, formatTimeZone } from "@/lib/dates";
 import { calendarInvite } from "@/lib/experiences/calendar-invite";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
 import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
@@ -25,12 +26,13 @@ export function ticketEmail(confirmationCode: string) {
   return { kind: TICKET_EMAIL, dedupeKey: `ticket:${confirmationCode}` };
 }
 
-export async function sendTicketEmail(confirmationCode: string, config: GmailConfig) {
+export async function sendTicketEmail(confirmationCode: string, config: GmailConfig, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const now = new Date();
+  const venture = await eventVenture(desk);
   const job = await prisma.outboundMessage.findFirst({
-    where: { ...ticketEmail(confirmationCode), status: "queued", nextAttemptAt: { lte: now } },
+    where: { ...ticketEmail(confirmationCode), status: "queued", nextAttemptAt: { lte: now }, registration: { event: { ventureId: venture.id } } },
   });
-  if (job) await dispatch(job, config, (await ensurePamperedEvents()).id, now);
+  if (job) await dispatch(job, config, venture.id, now, desk);
 }
 
 async function discover(ventureId: string, now: Date, smsEnabled: boolean) {
@@ -85,7 +87,7 @@ export function marketingAudience(ventureId: string, businessKey: string) {
   };
 }
 
-async function render(job: OutboundMessage, config: Config, ventureId: string, now: Date) {
+async function render(job: OutboundMessage, config: Config, ventureId: string, now: Date, desk: EventDesk) {
   if (job.kind === "campaign_email") {
     const campaign = job.campaignId && await prisma.marketingCampaign.findUnique({ where: { id: job.campaignId } });
     if (!campaign || campaign.ventureId !== ventureId || !job.contactId) return null;
@@ -100,8 +102,8 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     return { email: {
       senderName: campaignDisplayName(campaign.senderName), to: [contact.email], replyTo: campaign.replyTo,
       subject: campaign.subject,
-      text: `${campaign.body}\n\n${campaign.senderName}\n${campaign.mailingAddress}\nUnsubscribe: ${config.origin}/unsubscribe/marketing/${token}`,
-      headers: { "List-Unsubscribe": `<${config.origin}/api/experiences/messaging/unsubscribe/${token}>`,
+      text: `${campaign.body}\n\n${campaign.senderName}\n${campaign.mailingAddress}\nUnsubscribe: ${config.origin}/unsubscribe/marketing/${token}${desk === "jade" ? "?desk=jade" : ""}`,
+      headers: { "List-Unsubscribe": `<${config.origin}/api/experiences/messaging/unsubscribe/${token}${desk === "jade" ? "?desk=jade" : ""}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     } };
   }
@@ -125,7 +127,7 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     const heading = update ? (cancelled ? "Event cancelled" : "Event details updated") : "Tickets confirmed";
     const end = event.endsAtLabel ? `\nEnds: ${formatEventWhen(event.endsOn, event.endsAtLabel)}${zone}` : "";
     return { email: {
-      senderName: "The Pampered Soul", to: [row.guest.email],
+      senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
       subject: `${heading}: ${event.title.replace(/[\r\n]/g, " ")}`,
       text: `${heading}.\n\n${event.title}\n${when}${zone}${end}\n${event.location}\n${link}\n\nTickets: ${row.ticketQuantity} × ${row.tier?.label ?? "Admission"}\nConfirmation code: ${row.confirmationCode}`,
       icalEvent: calendarInvite(event, link, event.updatedAt, config.from, row.guest.email, cancelled),
@@ -148,21 +150,21 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
   const details = `${event.title}\n${when} (${event.timeZone})\n${event.location}\n${link}`;
   if (job.kind === "reminder_sms") {
     if (!row.smsReminderPhone || !row.smsReminderConsentAt) return null;
-    if (!smsConfig()) return { defer: new Date(+now + 60_000) };
-    return { sms: { to: row.smsReminderPhone, text: `The Pampered Soul event reminder:\n${details}\nReply STOP to opt out.` } };
+    if (!smsConfig(desk)) return { defer: new Date(+now + 60_000) };
+    return { sms: { to: row.smsReminderPhone, text: `${EVENT_DESKS[desk].name} event reminder:\n${details}\nReply STOP to opt out.` } };
   }
   if (!row.guest.email) return null;
   const confirmation = timing.kind === "confirmation_email";
   return { email: {
-    senderName: "The Pampered Soul", to: [row.guest.email],
+    senderName: EVENT_DESKS[desk].name, to: [row.guest.email],
     subject: `${confirmation ? "Tickets confirmed" : "Event reminder"}: ${event.title.replace(/[\r\n]/g, " ")}`,
     text: `${confirmation ? "Your tickets are confirmed." : "Your event is coming up."}\n\n${details}\nConfirmation code: ${row.confirmationCode ?? "See your ticket receipt"}`,
   } };
 }
 
-async function dispatch(job: OutboundMessage, config: Config, ventureId: string, now: Date) {
+async function dispatch(job: OutboundMessage, config: Config, ventureId: string, now: Date, desk: EventDesk) {
   const where = { id: job.id, status: "queued", attempts: job.attempts };
-  const payload = await render(job, config, ventureId, now);
+  const payload = await render(job, config, ventureId, now, desk);
   if (!payload) return prisma.outboundMessage.updateMany({ where, data: { status: "skipped" } });
   if (payload.error) return prisma.outboundMessage.updateMany({ where, data: { status: "failed", lastError: payload.error } });
   if (payload.defer) return prisma.outboundMessage.updateMany({ where, data: { nextAttemptAt: payload.defer } });
@@ -200,7 +202,7 @@ async function dispatch(job: OutboundMessage, config: Config, ventureId: string,
         headers: { Authorization: `Bearer ${config.key}`, "Content-Type": "application/json", "Idempotency-Key": job.dedupeKey },
       });
     } else if (payload.sms) {
-      const sms = smsConfig()!;
+      const sms = smsConfig(desk)!;
       result = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sms.account}/Messages.json`, {
         method: "POST", signal: providerTimeout(),
         headers: { Authorization: `Basic ${Buffer.from(`${sms.account}:${sms.token}`).toString("base64")}` },
@@ -229,22 +231,23 @@ function finish(job: OutboundMessage, now: Date, lastError: string, retryable: b
   } });
 }
 
-export async function runMessagingJob(config: Config, clock = () => new Date()) {
-  const venture = await ensurePamperedEvents();
+export async function runMessagingJob(config: Config, clock = () => new Date(), desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const venture = await eventVenture(desk);
   const now = clock();
-  await discover(venture.id, now, Boolean(smsConfig()));
-  if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now },
+  const scope = { OR: [{ registration: { event: { ventureId: venture.id } } }, { campaign: { ventureId: venture.id } }] };
+  await discover(venture.id, now, Boolean(smsConfig(desk)));
+  if (config.provider === "resend") await prisma.outboundMessage.updateMany({ where: { ...scope, status: "sending", nextAttemptAt: { lte: now },
     kind: { notIn: ["reminder_sms", TICKET_EMAIL, "event_update"] }, attempts: { lt: MAX_ATTEMPTS }, createdAt: { gt: new Date(+now - PROVIDER_WINDOW) },
   }, data: { status: "queued" } });
-  await prisma.outboundMessage.updateMany({ where: { status: "sending", nextAttemptAt: { lte: now } },
+  await prisma.outboundMessage.updateMany({ where: { ...scope, status: "sending", nextAttemptAt: { lte: now } },
     data: { status: "failed", lastError: "send_unconfirmed" } });
 
-  const jobs = await prisma.outboundMessage.findMany({ where: { status: "queued", nextAttemptAt: { lte: now } },
+  const jobs = await prisma.outboundMessage.findMany({ where: { ...scope, status: "queued", nextAttemptAt: { lte: now } },
     orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }], take: 32 });
   // Stay under default provider request limits and bound the scheduler request duration.
   for (const job of jobs) {
     if (+clock() - +now > 20_000) break;
-    await dispatch(job, config, venture.id, clock());
+    await dispatch(job, config, venture.id, clock(), desk);
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return { checked: jobs.length };

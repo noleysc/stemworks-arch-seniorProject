@@ -2,7 +2,8 @@
 
 import { eventStatusLabel, wallFirstName } from "@/lib/experiences/catalog";
 import { prisma } from "@/lib/db";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventDeskForVenture, eventVenture } from "@/lib/experiences/event-scope";
+import type { EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { readRegistrationAnswers, readRegistrationQuestions, type RegistrationQuestion } from "@/lib/experiences/registration-questions";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
@@ -52,6 +53,7 @@ export type ExperienceEventRecord = {
   ticketPriceCents: number;
   status: string;
   statusLabel: string;
+  desk: EventDesk;
   disclosureText: string;
   hostDisplayName: string;
   registrationQuestions: RegistrationQuestion[];
@@ -78,6 +80,7 @@ export type GuestWallEntry = {
 };
 
 const eventInclude = {
+  venture: { select: { key: true } },
   vendors: { orderBy: { sortOrder: "asc" as const } },
   tiers: { orderBy: { sortOrder: "asc" as const } },
   itineraryItems: { orderBy: { sortOrder: "asc" as const } },
@@ -91,17 +94,17 @@ const eventInclude = {
   },
 };
 
-export async function getEventBySlug(slug: string): Promise<ExperienceEventRecord | null> {
+export async function getEventBySlug(slug: string, desk?: EventDesk): Promise<ExperienceEventRecord | null> {
   const row = await prisma.experienceEvent.findUnique({
-    where: { slug },
+    where: { slug, ventureId: desk ? (await eventVenture(desk)).id : undefined },
     include: eventInclude,
   });
   if (!row) return null;
   return toRecord(row);
 }
 
-export async function listExperienceEvents(): Promise<ExperienceEventRecord[]> {
-  const venture = await ensurePamperedEvents();
+export async function listExperienceEvents(desk?: EventDesk): Promise<ExperienceEventRecord[]> {
+  const venture = await eventVenture(desk);
   const rows = await prisma.experienceEvent.findMany({
     where: { ventureId: venture.id },
     include: eventInclude,
@@ -110,8 +113,8 @@ export async function listExperienceEvents(): Promise<ExperienceEventRecord[]> {
   return rows.map(toRecord);
 }
 
-export async function getPrimaryEvent(): Promise<ExperienceEventRecord | null> {
-  const events = await listExperienceEvents();
+export async function getPrimaryEvent(desk?: EventDesk): Promise<ExperienceEventRecord | null> {
+  const events = await listExperienceEvents(desk);
   return events.find((event) => event.status === "open" || event.status === "full") ?? events[0] ?? null;
 }
 
@@ -175,8 +178,8 @@ export async function listRegistrations(eventId: string) {
   }));
 }
 
-export async function checkInRegistration(registrationId: string) {
-  const row = await prisma.eventRegistration.findUnique({ where: { id: registrationId } });
+export async function checkInRegistration(registrationId: string, desk?: EventDesk) {
+  const row = await prisma.eventRegistration.findUnique({ where: { id: registrationId, event: { ventureId: (await eventVenture(desk)).id } } });
   if (!row) throw new PublicError("That guest registration could not be found. Refresh the guest list and try again.", 404);
   if (row.status === "cancelled") throw new PublicError("This registration was cancelled and cannot be checked in.");
   if (!occupiedStatuses.includes(row.status)) throw new PublicError("Confirm this guest’s ticket before checking them in.");
@@ -187,6 +190,7 @@ export async function checkInRegistration(registrationId: string) {
 }
 
 function toRecord(row: {
+  venture: { key: string };
   id: string;
   slug: string;
   title: string;
@@ -262,6 +266,7 @@ function toRecord(row: {
     ticketPriceCents: row.ticketPriceCents,
     status: row.status,
     statusLabel: eventStatusLabel(row.status),
+    desk: eventDeskForVenture(row.venture.key),
     disclosureText: row.disclosureText,
     hostDisplayName: row.hostDisplayName,
     registrationQuestions: readRegistrationQuestions(row.registrationQuestions),

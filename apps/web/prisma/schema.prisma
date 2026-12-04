@@ -317,7 +317,8 @@ model OrderLineItem {
 /// Experiences + CRM (PRD pilot). Private CRM and per-vendor consent live here.
 model GuestProfile {
   id           String   @id @default(cuid())
-  email        String   @unique
+  email        String
+  eventDesk    String   @default("pampered_soul")
   fullName     String
   phone        String?
   /// Client preferences staff reuse across visits (pressure, focus areas, scent).
@@ -332,6 +333,7 @@ model GuestProfile {
   crmContacts  BusinessCrmContact[]
   audits       ConsentAudit[]
   appointments ServiceAppointment[]
+  @@unique([eventDesk, email])
 }
 
 /// Individual spa/service booking (not a ticketed invite).

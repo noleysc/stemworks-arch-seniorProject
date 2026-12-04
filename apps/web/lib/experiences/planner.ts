@@ -12,7 +12,8 @@ import {
   slugifyTitle,
 } from "@/lib/experiences/catalog";
 import { itineraryDraftSchema, resolveItineraryDraft } from "@/lib/experiences/itinerary-draft";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { EVENT_TIME_ZONE, eventEnd, eventTimeInput, resolveEventStart } from "@/lib/experiences/event-time";
 import { emailConfig } from "@/lib/experiences/messaging-config";
@@ -94,11 +95,16 @@ export async function uniqueSlug(title: string) {
   return slug;
 }
 
-export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
-  const input = ownerEventSchema.parse(raw);
+export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  const input = ownerEventSchema.parse({
+    ...raw,
+    hostDisplayName: raw?.hostDisplayName ?? EVENT_DESKS[desk].name,
+    location: raw?.location ?? (EVENT_DESKS[desk].spa ? undefined : ""),
+  });
+  if (!EVENT_DESKS[desk].spa && input.itinerary.some((item) => item.serviceKey)) throw new PublicError("Spa services are available only in The Pampered Soul.");
   const startsAt = resolveEventStart(input.startsOn, input.startsAtLabel, input.timeZone);
-  const venture = await ensurePamperedEvents();
-  const slug = await uniqueSlug(input.title);
+  const venture = await eventVenture(desk);
+  const slug = await uniqueSlug(desk === "jade" ? `jade-${input.title}` : input.title);
   const tiers = input.tiers.map((tier, index) => ({
     key: slugifyTitle(tier.label) || `tier-${index + 1}`,
     label: tier.label,
@@ -167,8 +173,8 @@ export async function createOwnerEvent(raw: z.input<typeof ownerEventSchema>) {
   });
 }
 
-export async function cloneOwnerEvent(slug: string) {
-  const venture = await ensurePamperedEvents();
+export async function cloneOwnerEvent(slug: string, desk?: EventDesk) {
+  const venture = await eventVenture(desk);
   const source = await prisma.experienceEvent.findUnique({
     where: { slug, ventureId: venture.id },
     select: {
@@ -233,9 +239,9 @@ export async function cloneOwnerEvent(slug: string) {
   }
 }
 
-export async function publishEvent(slug: string) {
+export async function publishEvent(slug: string, desk?: EventDesk) {
   const event = await prisma.experienceEvent.findUnique({
-    where: { slug },
+    where: { slug, ventureId: (await eventVenture(desk)).id },
     include: { tiers: true },
   });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
@@ -247,8 +253,8 @@ export async function publishEvent(slug: string) {
   });
 }
 
-export async function unpublishEvent(slug: string) {
-  const event = await prisma.experienceEvent.findUnique({ where: { slug } });
+export async function unpublishEvent(slug: string, desk?: EventDesk) {
+  const event = await prisma.experienceEvent.findUnique({ where: { slug, ventureId: (await eventVenture(desk)).id } });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
   if (event.status !== "open" && event.status !== "full") {
     throw new PublicError("Only a published event can be unpublished.");
@@ -259,15 +265,15 @@ export async function unpublishEvent(slug: string) {
   });
 }
 
-export async function cancelEvent(slug: string) {
-  const event = await prisma.experienceEvent.findUnique({ where: { slug } });
+export async function cancelEvent(slug: string, desk?: EventDesk) {
+  const event = await prisma.experienceEvent.findUnique({ where: { slug, ventureId: (await eventVenture(desk)).id } });
   if (!event) throw new PublicError("That event could not be found. Refresh the event list and try again.", 404);
   if (event.status === "cancelled") return event;
   return prisma.$transaction(async (tx) => {
     const cancelled = await tx.experienceEvent.update({
       where: { id: event.id }, data: { status: "cancelled", calendarRevision: { increment: 1 } },
     });
-    if (["open", "full"].includes(event.status) && emailConfig()?.provider === "gmail") {
+    if (["open", "full"].includes(event.status) && emailConfig(desk)?.provider === "gmail") {
       const guests = await tx.eventRegistration.findMany({ where: { eventId: event.id, status: "confirmed" }, select: { id: true } });
       await tx.outboundMessage.createMany({ data: guests.map(({ id }) => ({
         registrationId: id, kind: "event_update", dedupeKey: `event-update:${id}:${cancelled.calendarRevision}`,
@@ -304,10 +310,10 @@ export const updateOwnerEventSchema = z.object({
     .superRefine(validateTicketNames),
 });
 
-export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateOwnerEventSchema>) {
+export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateOwnerEventSchema>, desk?: EventDesk) {
   const input = updateOwnerEventSchema.parse(raw);
   const event = await prisma.experienceEvent.findUnique({
-    where: { slug },
+    where: { slug, ventureId: (await eventVenture(desk)).id },
     include: {
       tiers: true,
       registrations: { select: { tierId: true, ticketQuantity: true, status: true } },
@@ -410,7 +416,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
       },
     });
 
-    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig()?.provider === "gmail") {
+    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig(desk)?.provider === "gmail") {
       const recipients = await tx.eventRegistration.findMany({
         where: { eventId: event.id, status: "confirmed" }, select: { id: true },
       });

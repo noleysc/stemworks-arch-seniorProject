@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+
+import { POST as clone } from "@/app/api/experiences/events/[slug]/clone/route";
+import { POST as scan } from "@/app/api/experiences/events/[slug]/scan/route";
+import { prisma } from "@/lib/db";
+import { listCalendarItems } from "@/lib/experiences/calendar";
+import { listCrmContacts } from "@/lib/experiences/crm";
+import { refundEventTicket } from "@/lib/experiences/event-refunds";
+import { getEventBySlug } from "@/lib/experiences/events";
+import { createOwnerEvent } from "@/lib/experiences/planner";
+import { reviewRegistration } from "@/lib/experiences/registration-review";
+import { submitRsvp } from "@/lib/experiences/rsvp";
+import { eventScorecard } from "@/lib/experiences/scorecard";
+
+test("Jade and Pampered Soul keep the same email, ticket, payment, and staff operations isolated", async (t) => {
+  const id = randomUUID();
+  const email = `${id}@example.com`;
+  const question = randomUUID();
+  const title = `Desk isolation ${id}`;
+  const input = {
+    title, summary: "Two separate event desks", location: "Local studio", startsOn: "2048-02-12",
+    startsAtLabel: "5:00 PM", endTime: "18:30", capacity: 1, publish: true, waitlistEnabled: true,
+    tiers: [{ label: "General", price: 20, quantityAvailable: 1, requiresApproval: true }],
+    registrationQuestions: [{ id: question, label: "Any accessibility requests?", options: ["None"], required: true }],
+    promoCodes: [{ code: "SAVE", percent: 50 }],
+    vendors: [{ displayName: `Partner ${id}` }],
+  };
+  const pampered = await createOwnerEvent(input);
+  const jade = await createOwnerEvent(input, "jade");
+  t.after(async () => {
+    await prisma.businessCrmContact.deleteMany({ where: { guest: { email } } });
+    await prisma.consentAudit.deleteMany({ where: { guest: { email } } });
+    await prisma.experienceEvent.deleteMany({ where: { id: { in: [jade.id, pampered.id] } } });
+    await prisma.guestProfile.deleteMany({ where: { email } });
+  });
+  const vendor = (await getEventBySlug(jade.slug, "jade"))!.vendors[1].businessKey;
+  const checkout = {
+    tierKey: "general", fullName: "Shared email guest", email, phone: "2395550100", promoCode: "SAVE",
+    expectedTotalCents: 1000, vendorOptIns: { [vendor]: true },
+    payment: { cardholderName: "Shared email guest", cardNumber: "4242424242424242", expMonth: 12, expYear: 2099, cvc: "123" },
+  };
+  await assert.rejects(submitRsvp(jade.slug, checkout), /accessibility requests/);
+  const jadeRsvp = await submitRsvp(jade.slug, { ...checkout, answers: { [question]: "None" } });
+  const pamperedRsvp = await submitRsvp(pampered.slug, { ...checkout, answers: { [question]: "None" } });
+  assert.equal(jadeRsvp.status, "pending");
+  assert.equal(jadeRsvp.amountPaidCents, 0);
+  assert.equal(jadeRsvp.confirmationCode, null);
+  assert.notEqual(jadeRsvp.guestId, pamperedRsvp.guestId);
+  assert.notEqual(jadeRsvp.paymentRef, pamperedRsvp.paymentRef);
+  assert.equal(await getEventBySlug(jade.slug, "pampered_soul"), null);
+  assert.equal(await eventScorecard(jade.slug), null);
+
+  const request = (body: unknown, desk: "jade" | "pampered_soul", role: "jade" | "pampered_soul") => new Request(
+    `http://localhost/api/test?desk=${desk}`, {
+      method: "POST",
+      headers: {
+        cookie: `stemworks_session=${encodeURIComponent(JSON.stringify({
+          signedIn: true, role: "owner", activeVenture: role === "jade" ? "diaz_ventures" : "pampered_soul",
+        }))}`,
+      },
+      body: JSON.stringify(body),
+    },
+  );
+  assert.equal((await clone(request({}, "jade", "pampered_soul"), { params: { slug: jade.slug } })).status, 403);
+  assert.equal((await clone(request({}, "pampered_soul", "pampered_soul"), { params: { slug: jade.slug } })).status, 404);
+  await assert.rejects(reviewRegistration(jadeRsvp.registrationId, "approve", pampered.ventureId), /not be found/);
+  await reviewRegistration(jadeRsvp.registrationId, "approve", jade.ventureId, "", "jade");
+  const issued = await prisma.eventRegistration.findUniqueOrThrow({ where: { id: jadeRsvp.registrationId } });
+  assert.match(issued.confirmationCode ?? "", /^JE-/);
+  assert.equal(issued.amountPaidCents, 1000);
+  assert.equal((await scan(request({ code: issued.confirmationCode }, "pampered_soul", "pampered_soul"), { params: { slug: pampered.slug } })).status, 404);
+  assert.equal((await scan(request({ code: issued.confirmationCode }, "jade", "jade"), { params: { slug: jade.slug } })).status, 200);
+  assert.equal((await eventScorecard(jade.slug, "jade"))?.ticketRevenueCents, 1000);
+  const jadeCalendar = await listCalendarItems("2048-02-01", "2048-02-29", "jade");
+  assert.ok(jadeCalendar.some(({ id }) => id === `event-${jade.id}`));
+  assert.ok(jadeCalendar.every(({ id, kind }) => id !== `event-${pampered.id}` && kind !== "appointment"));
+  assert.equal((await listCrmContacts(vendor, "jade"))[0]?.sourceEventId, jade.id);
+  assert.equal((await listCrmContacts(vendor))[0]?.sourceEventId, pampered.id);
+  await assert.rejects(refundEventTicket(jadeRsvp.registrationId, pampered.ventureId, randomUUID(), 500), /not be found/);
+  const refund = randomUUID();
+  await refundEventTicket(jadeRsvp.registrationId, jade.ventureId, refund, 500, "");
+  await refundEventTicket(jadeRsvp.registrationId, jade.ventureId, refund, 500, "");
+  assert.equal((await eventScorecard(jade.slug, "jade"))?.ticketRevenueCents, 500);
+  await refundEventTicket(jadeRsvp.registrationId, jade.ventureId, randomUUID(), 500, "");
+  assert.equal((await getEventBySlug(jade.slug, "jade"))?.status, "open");
+  assert.equal((await eventScorecard(jade.slug, "jade"))?.ticketsSold, 0);
+});

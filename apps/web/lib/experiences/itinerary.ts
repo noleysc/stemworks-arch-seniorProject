@@ -4,7 +4,8 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { itineraryDraftSchema, resolveItineraryDraft } from "@/lib/experiences/itinerary-draft";
-import { ensurePamperedEvents } from "@/lib/tenancy";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 
 export const itineraryInputSchema = itineraryDraftSchema.extend({
@@ -25,8 +26,8 @@ export type ItineraryItemRecord = {
   sortOrder: number;
 };
 
-async function ownedEvent(slug: string) {
-  const venture = await ensurePamperedEvents();
+async function ownedEvent(slug: string, desk?: EventDesk) {
+  const venture = await eventVenture(desk);
   const event = await prisma.experienceEvent.findFirst({
     where: { slug, ventureId: venture.id },
   });
@@ -62,8 +63,8 @@ function toRecord(row: {
   };
 }
 
-export async function listItinerary(eventSlug: string): Promise<ItineraryItemRecord[]> {
-  const event = await ownedEvent(eventSlug);
+export async function listItinerary(eventSlug: string, desk?: EventDesk): Promise<ItineraryItemRecord[]> {
+  const event = await ownedEvent(eventSlug, desk);
   const rows = await prisma.eventItineraryItem.findMany({
     where: { eventId: event.id },
     orderBy: [{ sortOrder: "asc" }, { startsAtLabel: "asc" }],
@@ -71,9 +72,10 @@ export async function listItinerary(eventSlug: string): Promise<ItineraryItemRec
   return rows.map(toRecord);
 }
 
-export async function createItineraryItem(raw: z.input<typeof itineraryInputSchema>) {
+export async function createItineraryItem(raw: z.input<typeof itineraryInputSchema>, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const input = itineraryInputSchema.parse(raw);
-  const event = await ownedEvent(input.eventSlug);
+  if (!EVENT_DESKS[desk].spa && input.serviceKey) throw new PublicError("Spa services are available only in The Pampered Soul.");
+  const event = await ownedEvent(input.eventSlug, desk);
   const resolved = resolveItineraryDraft(input);
   const maxSort = await prisma.eventItineraryItem.aggregate({
     where: { eventId: event.id },
@@ -89,10 +91,10 @@ export async function createItineraryItem(raw: z.input<typeof itineraryInputSche
   return toRecord(row);
 }
 
-export async function deleteItineraryItem(id: string) {
-  const venture = await ensurePamperedEvents();
+export async function deleteItineraryItem(id: string, desk?: EventDesk, slug?: string) {
+  const venture = await eventVenture(desk);
   const existing = await prisma.eventItineraryItem.findFirst({
-    where: { id, event: { ventureId: venture.id } },
+    where: { id, event: { ventureId: venture.id, slug } },
   });
   if (!existing) throw new PublicError("That itinerary item is no longer available. Refresh the event and try again.", 404);
   await prisma.eventItineraryItem.delete({ where: { id } });

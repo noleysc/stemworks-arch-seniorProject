@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/db";
 import { getPrimaryEvent } from "@/lib/experiences/events";
 import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
 
 export type EventScorecard = {
   eventId: string;
@@ -23,13 +25,13 @@ export type EventScorecard = {
   tiers: { key: string; label: string; sold: number; remaining: number; revenueCents: number }[];
 };
 
-export async function eventScorecard(slug?: string): Promise<EventScorecard | null> {
-  const fallback = slug ? null : await getPrimaryEvent();
+export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EVENT_DESK): Promise<EventScorecard | null> {
+  const fallback = slug ? null : await getPrimaryEvent(desk);
   const lookup = slug ?? fallback?.slug;
   if (!lookup) return null;
 
   const event = await prisma.experienceEvent.findUnique({
-    where: { slug: lookup },
+    where: { slug: lookup, ventureId: (await eventVenture(desk)).id },
     include: {
       vendors: { orderBy: { sortOrder: "asc" } },
       tiers: { orderBy: { sortOrder: "asc" } },
@@ -66,7 +68,7 @@ export async function eventScorecard(slug?: string): Promise<EventScorecard | nu
   });
 
   const consentAudits = await prisma.consentAudit.count({
-    where: { businessKey: { in: event.vendors.map((vendor) => vendor.businessKey) } },
+    where: { guest: { eventDesk: desk }, businessKey: { in: event.vendors.map((vendor) => vendor.businessKey) } },
   });
 
   const tiers = event.tiers.map((tier) => {

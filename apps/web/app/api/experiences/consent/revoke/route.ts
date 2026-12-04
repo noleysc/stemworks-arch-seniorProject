@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/experiences/api-error";
-import { requireEventOperator } from "@/lib/experiences/messaging-auth";
+import { requireEventDesk } from "@/lib/experiences/event-scope";
 
 import { revokeVendorConsent } from "@/lib/experiences/rsvp";
 
@@ -16,9 +16,9 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   try {
-    await requireEventOperator();
+    const { desk } = await requireEventDesk(request);
     const body = schema.parse(await request.json());
-    const result = await revokeVendorConsent(body);
+    const result = await revokeVendorConsent(body, desk);
     return NextResponse.json(result);
   } catch (error) {
     return errorResponse(error, "We couldn’t update those marketing preferences. Please try again.");

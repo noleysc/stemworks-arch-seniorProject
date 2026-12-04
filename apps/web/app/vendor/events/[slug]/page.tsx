@@ -16,15 +16,17 @@ export default async function VendorEventPage({
   searchParams,
 }: {
   params: { slug: string };
-  searchParams: { business?: string };
+  searchParams: { business?: string; desk?: string };
 }) {
-  const { role } = getDemoSession();
+  const { role, activeVenture, appOwner } = getDemoSession();
   if (role !== "vendor" && role !== "owner") {
     redirect("/vendor");
   }
 
   const businessKey = searchParams.business || "jade_haven";
-  const event = await getEventBySlug(params.slug);
+  const desk = searchParams.desk === "jade" ? "jade" : "pampered_soul";
+  if (!appOwner && activeVenture !== (desk === "jade" ? "diaz_ventures" : "pampered_soul")) redirect("/vendor");
+  const event = await getEventBySlug(params.slug, desk);
   if (!event) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-white p-6">
@@ -39,7 +41,7 @@ export default async function VendorEventPage({
   let guests: Awaited<ReturnType<typeof vendorGuestView>> = [];
   let loadError: string | null = null;
   try {
-    const access = await requireVendorBusiness(businessKey);
+    const access = await requireVendorBusiness(businessKey, desk);
     guests = await vendorGuestView(event.id, access.businessKey, access);
   } catch (error) {
     loadError = error instanceof Error ? error.message : "Could not load the guest list.";

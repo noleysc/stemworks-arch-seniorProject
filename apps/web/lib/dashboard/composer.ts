@@ -109,7 +109,7 @@ async function resolvePort(
     return productPort(businessDate);
   }
   if (definition.module === "experiences") {
-    return experiencesPort(businessDate);
+    return experiencesPort(businessDate, definition.key === "jade_experiences" ? "jade" : "pampered_soul");
   }
   return placeholderPort(PLACEHOLDER_STATUS[definition.key] ?? "Not enabled", "/dashboard");
 }

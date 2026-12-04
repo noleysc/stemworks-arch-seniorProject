@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function PublicEventPage({ params }: { params: { slug: string } }) {
   const event = await getEventBySlug(params.slug);
   if (!event || (event.status !== "open" && event.status !== "full")) notFound();
-  const [wall, appearance] = await Promise.all([listGuestWall(event.id), getSpaAppearance()]);
+  const [wall, appearance] = await Promise.all([listGuestWall(event.id), getSpaAppearance(event.desk)]);
 
   return <GuestInviteView event={event} wall={wall} appearance={appearance} />;
 }

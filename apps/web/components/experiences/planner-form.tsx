@@ -4,6 +4,7 @@
 
 import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
 import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
 
 import { useRouter } from "next/navigation";
@@ -51,8 +52,9 @@ function nid(prefix: string) {
   return `${prefix}-${seq}`;
 }
 
-export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHostName?: string }) {
+export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAULT_EVENT_DESK }: { defaultHostName?: string; desk?: EventDesk }) {
   const router = useRouter();
+  const config = EVENT_DESKS[desk];
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [customTitle, setCustomTitle] = useState("");
@@ -62,8 +64,8 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
     {
       localId: nid("tier"),
       label: "General admission",
-      description: "Evening access",
-      price: "65",
+      description: config.spa ? "Evening access" : "",
+      price: config.spa ? "65" : "0",
       quantityAvailable: "40",
     },
   ]);
@@ -117,7 +119,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
     setPending(true);
     setError(null);
     try {
-      const payload = await requestJson<{ event: { slug: string } }>("/api/experiences/events", {
+      const payload = await requestJson<{ event: { slug: string } }>(eventApi("events", desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -158,7 +160,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             })),
         }),
       }, "We couldn’t save your event. Please try again.");
-      router.push(`/thepamperedsoul/${payload.event.slug}`);
+      router.push(`${config.base}/${payload.event.slug}`);
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t save your event. Please try again."));
@@ -198,7 +200,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             <Field label="End time (optional)" htmlFor="endTime"><Input id="endTime" name="endTime" type="time" /></Field>
           </div>
           <Field label="Location" htmlFor="location">
-            <Input id="location" name="location" required defaultValue={DEFAULT_EVENT_LOCATION} />
+            <Input id="location" name="location" required defaultValue={config.spa ? DEFAULT_EVENT_LOCATION : ""} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Capacity" htmlFor="capacity">
@@ -407,10 +409,10 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
         </section>
 
         <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={pending} />
-        <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
+        {config.spa ? <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
           <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={pending} />
-        </section>
+        </section> : null}
 
         <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <label className="flex items-center gap-2 text-sm">

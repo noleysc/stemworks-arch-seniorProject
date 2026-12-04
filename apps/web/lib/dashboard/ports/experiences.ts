@@ -9,13 +9,16 @@ import { listAppointments } from "@/lib/experiences/appointments";
 import { listCrmContacts } from "@/lib/experiences/crm";
 import { listExperienceEvents } from "@/lib/experiences/events";
 import { eventScorecard, projectExperienceCents } from "@/lib/experiences/scorecard";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 
-export async function experiencesPort(businessDate: string): Promise<VenturePortResult> {
+export async function experiencesPort(businessDate: string, desk: EventDesk = DEFAULT_EVENT_DESK): Promise<VenturePortResult> {
+  const config = EVENT_DESKS[desk];
+  const venture = config.spa ? "pampered_events" : "jade_experiences";
   const [events, scorecard, contacts, spaAppointments] = await Promise.all([
-    listExperienceEvents(),
-    eventScorecard(),
-    listCrmContacts(),
-    listAppointments({ includeCancelled: true }),
+    listExperienceEvents(desk),
+    eventScorecard(undefined, desk),
+    listCrmContacts(undefined, desk),
+    config.spa ? listAppointments({ includeCancelled: true }) : [],
   ]);
 
   const spaActive = spaAppointments.filter((row) => row.status !== "cancelled");
@@ -38,7 +41,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
       potentialCents: Math.max(spaBooked, spaCollected),
       openCount: spaActive.filter((row) => row.status === "booked" || row.status === "confirmed").length,
       hasCurrentActivity: spaActive.length > 0,
-      statusLabel: "Spa & experiences desk",
+      statusLabel: config.spa ? "Spa & experiences desk" : "No Jade events yet",
       topItems: spaActive.slice(0, 3).map((row) => ({
         label: row.serviceTitle,
         stage: row.paymentStatus,
@@ -56,7 +59,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
             ]
           : [],
       milestones: [],
-      detailHref: "/thepamperedsoul/bookings",
+      detailHref: config.spa ? "/thepamperedsoul/bookings" : config.events,
     };
   }
   const cents = projectExperienceCents(scorecard);
@@ -81,7 +84,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
           delta === 0
             ? `${event.title} is today · ${event.ticketCount} tickets sold`
             : `${event.title} is in ${delta} days · ${event.ticketCount} tickets sold`,
-        venture: "pampered_events",
+        venture,
       });
     }
   }
@@ -89,7 +92,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
     attention.push({
       type: "pipeline_stalled",
       body: `${followUpQueued} marketing-consent follow-ups are queued after the event`,
-      venture: "pampered_events",
+      venture,
     });
   }
 
@@ -102,7 +105,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
       })
     : [];
   attention.push(
-    ...pendingPaymentAttention(summarizePendingPayments(payableEvents, paymentRows, businessDate), "pampered_events"),
+    ...pendingPaymentAttention(summarizePendingPayments(payableEvents, paymentRows, businessDate), venture),
   );
   if (spaUnpaid.length > 0) {
     attention.push({
@@ -114,7 +117,7 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
 
   const milestones = openEvents.map((event) => ({
     id: event.id,
-    venture: "pampered_events",
+    venture,
     title: event.title,
     dueOn: event.startsOn,
     kind: "event_date" as const,
@@ -126,10 +129,10 @@ export async function experiencesPort(businessDate: string): Promise<VenturePort
     potentialCents: Math.max(cents.potentialCents + spaBooked, cents.confirmedCents + spaCollected),
     openCount: cents.openCount + spaActive.filter((row) => row.status === "booked" || row.status === "confirmed").length,
     hasCurrentActivity: openEvents.length > 0 || followUpQueued > 0 || spaActive.length > 0,
-    statusLabel: `${scorecard.ticketsSold} tickets · ${spaActive.length} spa · ${marketingConsents} consents`,
+    statusLabel: `${scorecard.ticketsSold} tickets${config.spa ? ` · ${spaActive.length} spa` : ""} · ${marketingConsents} consents`,
     topItems,
     attention,
     milestones,
-    detailHref: "/thepamperedsoul",
+    detailHref: config.spa ? config.base : config.events,
   };
 }

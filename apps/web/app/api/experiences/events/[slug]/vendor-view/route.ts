@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/experiences/api-error";
 import { PublicError } from "@/lib/experiences/errors";
 import { requireVendorBusiness } from "@/lib/experiences/messaging-auth";
+import { deskFromRequest } from "@/lib/experiences/event-scope";
 
 import { vendorGuestView } from "@/lib/experiences/crm";
 import { getEventBySlug } from "@/lib/experiences/events";
@@ -17,8 +18,9 @@ export async function GET(request: Request, context: { params: { slug: string } 
     if (!businessKey) {
       throw new PublicError("Choose a participating business to view its guest list.");
     }
-    const access = await requireVendorBusiness(businessKey);
-    const event = await getEventBySlug(context.params.slug);
+    const desk = deskFromRequest(request);
+    const access = await requireVendorBusiness(businessKey, desk);
+    const event = await getEventBySlug(context.params.slug, desk);
     if (!event) throw new PublicError("That event could not be found. Check the link and try again.", 404);
     const guests = await vendorGuestView(event.id, access.businessKey, access);
     return NextResponse.json({ event: { id: event.id, title: event.title, slug: event.slug }, guests });
