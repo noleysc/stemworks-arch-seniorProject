@@ -70,6 +70,7 @@ export async function EventGuestsDesk({ desk, slug }: { desk: EventDesk; slug?: 
         registrations={registrations}
         tiers={event.tiers}
         canExport={owner}
+        checkInEnabled={["open", "full", "completed"].includes(event.status)}
         desk={desk}
       />
     </div>

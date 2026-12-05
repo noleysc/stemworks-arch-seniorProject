@@ -3,6 +3,10 @@ import { PublicError } from "@/lib/experiences/errors";
 export const EVENT_TIME_ZONE = "America/New_York";
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
 
+export function feedbackOpensAt(event: { startsAt: Date | null; endsAt: Date | null }) {
+  return event.endsAt ?? (event.startsAt ? new Date(+event.startsAt + 3_600_000) : null);
+}
+
 export function eventEnd(start: Date, startsOn: string, endsOn: string | undefined, endTime: string | undefined, timeZone: string) {
   if (endsOn && endsOn !== startsOn && !endTime) throw new PublicError("Enter an end time for the selected end date.");
   if (!endTime) return { endsOn: startsOn, endsAtLabel: null, endsAt: null };

@@ -6,7 +6,7 @@ import { calendarInvite } from "@/lib/experiences/calendar-invite";
 import { eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { storedTicketLines, ticketLabels } from "@/lib/experiences/ticket-mix";
-import { REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
+import { feedbackOpensAt, REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
 import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
 
@@ -96,10 +96,15 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
   if (job.kind === "event_mail") {
     const mail = job.eventMailId && await prisma.eventMail.findUnique({
       where: { id: job.eventMailId, event: { ventureId } },
-      include: { event: { select: { id: true, title: true, slug: true, status: true } } },
+      include: { event: { select: { title: true, slug: true, status: true, startsAt: true, endsAt: true } } },
     });
     if (!mail || !["open", "full", "completed"].includes(mail.event.status)) return null;
     if (mail.kind === "invite" && mail.event.status === "completed") return null;
+    if (mail.kind === "feedback" && mail.event.status !== "completed") {
+      const opensAt = feedbackOpensAt(mail.event);
+      if (!opensAt) return null;
+      if (opensAt > now) return { defer: opensAt };
+    }
     const registration = job.registrationId ? await prisma.eventRegistration.findFirst({
       where: {
         id: job.registrationId, eventId: mail.eventId,

@@ -18,11 +18,12 @@ import { requestErrorMessage, requestJson } from "@/lib/http";
 
 const selectClass = "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk }: {
+export function CheckInBoard({ eventSlug, registrations, tiers, canExport, checkInEnabled, desk }: {
   eventSlug: string;
   registrations: GuestRegistration[];
   tiers: { id: string; label: string }[];
   canExport: boolean;
+  checkInEnabled: boolean;
   desk: EventDesk;
 }) {
   const router = useRouter();
@@ -99,7 +100,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
         <p className="text-sm text-slate-600">No guests yet. Share the public RSVP link.</p>
       ) : (
         <>
-          <TicketScanner slug={eventSlug} desk={desk} />
+          {checkInEnabled ? <TicketScanner slug={eventSlug} desk={desk} /> : null}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] lg:items-end">
             <div className="grid gap-1.5">
               <Label htmlFor="guest-search">Search guests</Label>
@@ -134,7 +135,7 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
           {selectedRows.length ? (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white/80 p-3">
               <span className="mr-2 text-sm">{selectedRows.length} selected</span>
-              <Button disabled={bulkPending || pendingId !== null} onClick={() => reviewGuests("approve")}>Approve selected</Button>
+              {checkInEnabled ? <Button disabled={bulkPending || pendingId !== null} onClick={() => reviewGuests("approve")}>Approve selected</Button> : null}
               <Button variant="outline" disabled={bulkPending || pendingId !== null} onClick={() => reviewGuests("decline")}>Decline selected</Button>
             </div>
           ) : null}
@@ -182,10 +183,10 @@ export function CheckInBoard({ eventSlug, registrations, tiers, canExport, desk 
                   <span className="text-sm text-slate-500">Checked in</span>
                 ) : canExport && ["pending", "waitlisted", "approving", "declining"].includes(row.status) ? (
                   <div className="flex gap-2">
-                    {row.status !== "declining" ? <Button disabled={bulkPending || pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button> : null}
+                  {checkInEnabled && row.status !== "declining" ? <Button disabled={bulkPending || pendingId !== null} onClick={() => updateGuest(row.id, "approve")}>Approve</Button> : null}
                     {row.status !== "approving" ? <Button variant="outline" disabled={bulkPending || pendingId !== null} onClick={() => updateGuest(row.id, "decline")}>Decline</Button> : null}
                   </div>
-                ) : occupiedStatuses.includes(row.status) ? (
+                ) : checkInEnabled && occupiedStatuses.includes(row.status) ? (
                   <button
                     type="button"
                     disabled={pendingId === row.id}

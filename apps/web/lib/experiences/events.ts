@@ -198,13 +198,17 @@ export async function listRegistrations(eventId: string) {
 }
 
 export async function checkInRegistration(registrationId: string, desk?: EventDesk) {
-  const row = await prisma.eventRegistration.findUnique({ where: { id: registrationId, event: { ventureId: (await eventVenture(desk)).id } } });
+  const row = await prisma.eventRegistration.findUnique({
+    where: { id: registrationId, event: { ventureId: (await eventVenture(desk)).id } },
+    include: { event: { select: { status: true } } },
+  });
   if (!row) throw new PublicError("That guest registration could not be found. Refresh the guest list and try again.", 404);
   if (row.status === "cancelled") throw new PublicError("This registration was cancelled and cannot be checked in.");
+  if (!["open", "full", "completed"].includes(row.event.status)) throw new PublicError("Check-in is unavailable for this event.", 409);
   if (!occupiedStatuses.includes(row.status)) throw new PublicError("Confirm this guest’s ticket before checking them in.");
   if (row.status === "attended") return row;
   return prisma.eventRegistration.update({
-    where: { id: registrationId, status: row.status },
+    where: { id: registrationId, status: row.status, event: { status: { in: ["open", "full", "completed"] } } },
     data: { status: "attended", checkedInAt: new Date() },
   });
 }

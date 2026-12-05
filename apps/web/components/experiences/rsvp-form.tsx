@@ -4,7 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { create as createQr } from "qrcode";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
@@ -56,6 +56,8 @@ export function RsvpForm({
   smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
+  const fieldId = useId();
+  const [ready, setReady] = useState(false);
   const available = tiers.filter(ticketLimit);
   const [step, setStep] = useState<"details" | "payment">("details");
   const [details, setDetails] = useState<RegistrationDetails | null>(null);
@@ -92,10 +94,17 @@ export function RsvpForm({
   const exceedsEventCapacity = eventRemaining !== undefined && totalQuantity > eventRemaining;
   const waitsForApproval = Boolean(selected?.requiresApproval || (selected?.remaining === 0 && selected.waitlist) ||
     (exceedsEventCapacity && selected?.waitlist) || extras.some(({ tier }) => tier.requiresApproval || (tier.remaining === 0 && tier.waitlist)));
+  const joinsWaitlist = Boolean(selected?.waitlist && (exceedsEventCapacity || selected.remaining === 0 ||
+    extras.some(({ tier }) => tier.remaining === 0)));
+  const requestLabel = joinsWaitlist ? "Join waitlist" : "Request tickets";
   const subtotalCents = (selected?.priceCents ?? 0) * quantity
     + extras.reduce((sum, item) => sum + item.tier.priceCents * item.quantity, 0);
   const orderLabel = [`${quantity} × ${selected?.label ?? "Admission"}`, ...extras.map(({ tier, quantity }) => `${quantity} × ${tier.label}`)].join(", ");
   const totalCents = step === "payment" ? quotedTotal ?? subtotalCents : subtotalCents;
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     if (previousStep.current !== step) {
@@ -255,6 +264,7 @@ export function RsvpForm({
 
   return (
     <form
+      method="post"
       onSubmit={onSubmit}
       className="space-y-5 rounded-[1.75rem] border border-white/15 bg-white p-6 text-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.35)]"
     >
@@ -267,7 +277,7 @@ export function RsvpForm({
         </h2>
       </div>
 
-      <fieldset hidden={step !== "details"} disabled={step !== "details" || pending} className="min-w-0 space-y-5">
+      <fieldset hidden={step !== "details"} disabled={!ready || step !== "details" || pending} className="min-w-0 space-y-5">
         <legend className="sr-only">Guest details and consent</legend>
       <div className="space-y-2">
         {tiers.map((tier) => {
@@ -303,9 +313,10 @@ export function RsvpForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Your name" name="fullName" required />
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-600">Tickets</span>
+        <div className="text-sm">
+          <label htmlFor={`${fieldId}-quantity`} className="mb-1 block text-slate-600">Tickets</label>
           <select
+            id={`${fieldId}-quantity`}
             value={quantity}
             onChange={(event) => setQuantity(Number(event.target.value))}
             className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2 outline-none focus:border-slate-500"
@@ -316,7 +327,7 @@ export function RsvpForm({
               </option>
             ))}
           </select>
-        </label>
+        </div>
         <Field label="Email" name="email" type="email" required autoComplete="email" />
         <Field label="Phone" name="phone" type="tel" required autoComplete="tel" placeholder="239-555-0100" />
       </div>
@@ -337,13 +348,13 @@ export function RsvpForm({
       ) : null}
 
       {questions.map(({ id, label, required, options }) => options.length ? (
-        <label key={id} className="block space-y-1 text-sm">
-          <span>{label}{required ? " (required)" : ""}</span>
-          <select name={id} required={required} defaultValue="" className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2">
+        <div key={id} className="space-y-1 text-sm">
+          <label htmlFor={`${fieldId}-${id}`}>{label}{required ? " (required)" : ""}</label>
+          <select id={`${fieldId}-${id}`} name={id} required={required} defaultValue="" className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2">
             <option value="">Choose an option</option>
             {options.map((option) => <option key={option}>{option}</option>)}
           </select>
-        </label>
+        </div>
       ) : <Field key={id} name={id} label={label} required={required} />)}
 
       <Field label="A note for the wall (optional)" name="guestNote" placeholder="Saving my spot" />
@@ -432,16 +443,16 @@ export function RsvpForm({
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       <button
         type="submit"
-        disabled={pending || !selected || selected.remaining <= 0}
+        disabled={!ready || pending || !selected || !ticketLimit(selected)}
         className="w-full rounded-full bg-[color:var(--ps-button,#0f172a)] px-5 py-3 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-60"
       >
         {pending
-          ? totalCents > 0
-            ? "Charging card…"
-            : "Confirming…"
+          ? "Submitting…"
           : totalCents === 0
-            ? "Get free tickets"
-            : step === "details" ? "Next: Payment" : `Pay ${formatTicketPrice(totalCents)} · get tickets`}
+            ? waitsForApproval ? requestLabel : "Get free tickets"
+            : step === "details" ? "Next: Payment"
+              : waitsForApproval ? `Authorize ${formatTicketPrice(totalCents)} · ${requestLabel.toLowerCase()}`
+                : `Pay ${formatTicketPrice(totalCents)} · get tickets`}
       </button>
     </form>
   );

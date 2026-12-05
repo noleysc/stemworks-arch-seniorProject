@@ -3,6 +3,7 @@ import { PublicError } from "@/lib/experiences/errors";
 import { eventDeskForVenture, eventStripeKey } from "@/lib/experiences/event-scope";
 import { reviewRegistration } from "@/lib/experiences/registration-review";
 import { ticketLabels } from "@/lib/experiences/ticket-mix";
+import { feedbackOpensAt } from "@/lib/experiences/event-time";
 
 export async function getGuestTicket(token: string) {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return null;
@@ -17,7 +18,7 @@ export async function getGuestTicket(token: string) {
     },
   });
   if (!ticket) return null;
-  const end = ticket.event.endsAt ?? (ticket.event.startsAt ? new Date(+ticket.event.startsAt + 3_600_000) : null);
+  const end = feedbackOpensAt(ticket.event);
   const canLeaveFeedback = ["confirmed", "attended", "no_show"].includes(ticket.status) &&
     ticket.event.status !== "cancelled" && (ticket.event.status === "completed" || Boolean(end && end <= new Date()));
   return { ...ticket, canLeaveFeedback, ticketSummary: ticketLabels(ticket, `${ticket.ticketQuantity} × ${ticket.tier?.label ?? "Admission"}`) };

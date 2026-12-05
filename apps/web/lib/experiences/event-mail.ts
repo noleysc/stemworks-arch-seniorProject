@@ -4,6 +4,7 @@ import { parseCsv } from "@/lib/csv";
 import { prisma } from "@/lib/db";
 import { PublicError } from "@/lib/experiences/errors";
 import { storedTicketLines } from "@/lib/experiences/ticket-mix";
+import { feedbackOpensAt } from "@/lib/experiences/event-time";
 
 const emailAddress = z.string().trim().email().max(200).transform((email) => email.toLowerCase());
 
@@ -28,7 +29,7 @@ export async function queueEventMail(slug: string, ventureId: string, raw: z.inp
   const id = `${event.id}:${input.requestId}`;
   const sendAt = input.sendAt ? new Date(input.sendAt) : new Date();
   if (input.kind === "feedback" && event.status !== "completed") {
-    const endsAt = event.endsAt ?? (event.startsAt ? new Date(+event.startsAt + 3_600_000) : null);
+    const endsAt = feedbackOpensAt(event);
     if (!endsAt || sendAt < endsAt) throw new PublicError("Schedule feedback after the event ends.");
   }
   const previous = await prisma.eventMail.findUnique({ where: { id }, select: { _count: { select: { messages: true } } } });
