@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 const allLinks = [
   { href: "/thepamperedsoul", label: "Today", match: "exact" as const, roles: ["owner", "employee"] as AppRole[] },
   { href: "/thepamperedsoul/events", label: "Events", match: "events" as const, roles: ["owner", "employee"] as AppRole[] },
-  { href: "/thepamperedsoul/new", label: "Create event", match: "prefix" as const, roles: ["owner"] as AppRole[] },
   { href: "/thepamperedsoul/calendar", label: "Calendar", match: "prefix" as const, roles: ["owner", "employee"] as AppRole[] },
   { href: "/thepamperedsoul/bookings", label: "Bookings", match: "prefix" as const, roles: ["owner", "employee"] as AppRole[] },
   { href: "/thepamperedsoul/daysheet", label: "Day sheet", match: "prefix" as const, roles: ["owner", "employee"] as AppRole[] },
@@ -29,8 +28,6 @@ function isActive(pathname: string, link: (typeof allLinks)[number]) {
     return (
       pathname === "/thepamperedsoul/events" ||
       (pathname.startsWith("/thepamperedsoul/") &&
-        pathname !== "/thepamperedsoul/new" &&
-        !pathname.startsWith("/thepamperedsoul/new/") &&
         !pathname.startsWith("/thepamperedsoul/calendar") &&
         !pathname.startsWith("/thepamperedsoul/bookings") &&
         !pathname.startsWith("/thepamperedsoul/daysheet") &&
