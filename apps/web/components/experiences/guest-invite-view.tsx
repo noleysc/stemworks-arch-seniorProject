@@ -179,7 +179,7 @@ export function GuestInviteView({
                 </h2>
               </div>
               <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
-                {event.ticketCount} {event.ticketCount === 1 ? "ticket" : "tickets"} claimed
+                {event.goingCount} {event.goingCount === 1 ? "person" : "people"} going
               </p>
             </div>
             {wall.length === 0 ? (
@@ -194,8 +194,13 @@ export function GuestInviteView({
                       {guest.wallName}
                     </p>
                     <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
-                      {guest.guestNote || `${guest.ticketQuantity} ticket${guest.ticketQuantity > 1 ? "s" : ""}`}
+                      {guest.ticketQuantity} {guest.ticketQuantity === 1 ? "guest" : "guests"}
                     </p>
+                    {guest.guestNote ? (
+                      <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
+                        {guest.guestNote}
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>

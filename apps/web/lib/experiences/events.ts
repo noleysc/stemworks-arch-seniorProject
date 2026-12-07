@@ -306,7 +306,7 @@ function toRecord(row: {
     registeredCount: active.length,
     ticketCount,
     attendedCount: attended.length,
-    goingCount: active.length,
+    goingCount: ticketCount,
     vendors: row.vendors,
     itinerary: (row.itineraryItems ?? []).map((item) => ({
       id: item.id,
