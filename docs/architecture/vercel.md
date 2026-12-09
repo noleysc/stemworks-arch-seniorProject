@@ -6,9 +6,11 @@ Stemworks web app lives in `apps/web` (Next.js 14).
 
 | Setting | Value |
 | --- | --- |
-| Root Directory | `apps/web` |
+| Root Directory | `apps/web` (preferred) **or** repo root with root `vercel.json` / `npm run build` |
 | Framework | Next.js |
 | Production branch | `main` |
+
+Repo root includes `vercel.json` so the `stemworks-arch-senior-project` Vercel project can build from `.` by installing and building `apps/web`. Prefer setting **Root Directory = `apps/web`** on each Vercel project when you can.
 
 ## Environment variables
 
