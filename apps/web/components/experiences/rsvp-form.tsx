@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
+import { paymentCheckoutHint } from "@/lib/experiences/payment-copy";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { registrationDetailsSchema, type RegistrationDetails } from "@/lib/experiences/checkout-input";
 import { validationMessage } from "@/lib/experiences/errors";
@@ -286,10 +287,7 @@ export function RsvpForm({
         </div>
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
-          <p className="text-sm text-slate-600">
-            Card is charged when you buy tickets. Demo mode accepts Visa test card{" "}
-            <span className="font-mono">4242 4242 4242 4242</span>.
-          </p>
+          <p className="text-sm text-slate-600">{paymentCheckoutHint()}</p>
           <Field label="Name on card" name="cardholderName" required autoComplete="cc-name" />
           <Field
             label="Card number"

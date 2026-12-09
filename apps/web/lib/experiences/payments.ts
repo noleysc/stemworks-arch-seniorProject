@@ -4,6 +4,12 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { z } from "zod";
 import { PublicError } from "@/lib/experiences/errors";
+import {
+  getStripePublishableKey,
+  getStripeSecretKey,
+  isStripeConfigured,
+  requireStripeForHostedCharges,
+} from "@/lib/runtime-env";
 
 export const cardPaymentSchema = z.object({
   cardholderName: z.string().trim().min(2, "Cardholder name is required.").max(120),
@@ -25,7 +31,7 @@ export type ChargeResult = {
 };
 
 export function paymentMode(): "stripe" | "demo" {
-  return process.env.STRIPE_SECRET_KEY?.trim() ? "stripe" : "demo";
+  return isStripeConfigured() ? "stripe" : "demo";
 }
 
 /** Charge for tickets or spa services. Never persists the full card number. $0 needs no card. */
@@ -80,6 +86,12 @@ export async function chargeTicketPayment(input: {
     });
   }
 
+  if (requireStripeForHostedCharges()) {
+    throw new PublicError(
+      "Card payments are not configured on this deployment. Set STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, then redeploy.",
+    );
+  }
+
   return chargeDemo({
     amountCents: input.amountCents,
     number,
@@ -100,8 +112,20 @@ async function chargeWithStripe(input: {
   last4: string;
   number: string;
 }): Promise<ChargeResult> {
+  const secret = getStripeSecretKey();
+  if (!secret) {
+    throw new PublicError(
+      "Card payments are not configured. Set STRIPE_SECRET_KEY (and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) on this host.",
+    );
+  }
+  if (requireStripeForHostedCharges() && !getStripePublishableKey()) {
+    throw new PublicError(
+      "Stripe publishable key is missing. Set NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to match your secret key mode (test or live).",
+    );
+  }
+
   const Stripe = (await import("stripe")).default;
-  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+  const stripe = new Stripe(secret);
 
   const paymentMethod = await stripe.paymentMethods.create({
     type: "card",
@@ -221,8 +245,11 @@ export async function refundPayment(paymentRef: string | null | undefined): Prom
     return { mode: "local" };
   }
 
+  const secret = getStripeSecretKey();
+  if (!secret) return { mode: "local" };
+
   const Stripe = (await import("stripe")).default;
-  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+  const stripe = new Stripe(secret);
   try {
     await stripe.refunds.create({ payment_intent: ref });
   } catch {
