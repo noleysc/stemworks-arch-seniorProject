@@ -4,6 +4,11 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { z } from "zod";
 import { PublicError } from "@/lib/experiences/errors";
+import {
+  getStripePublishableKey,
+  getStripeSecretKey,
+  requireStripeForHostedCharges,
+} from "@/lib/runtime-env";
 
 export const cardPaymentSchema = z.object({
   cardholderName: z.string().trim().min(2, "Cardholder name is required.").max(120),
@@ -24,7 +29,7 @@ export type ChargeResult = {
   paidAt: Date;
 };
 
-export function paymentMode(stripeKey = process.env.STRIPE_SECRET_KEY?.trim()): "stripe" | "demo" {
+export function paymentMode(stripeKey = getStripeSecretKey()): "stripe" | "demo" {
   return stripeKey ? "stripe" : "demo";
 }
 
@@ -68,7 +73,10 @@ export async function chargeTicketPayment(input: {
   const brand = detectBrand(number);
   const last4 = number.slice(-4);
 
-  const stripeKey = input.stripeKey ?? process.env.STRIPE_SECRET_KEY?.trim();
+  const stripeKey = input.stripeKey ?? getStripeSecretKey();
+  if (requireStripeForHostedCharges() && (!stripeKey || !getStripePublishableKey())) {
+    throw new PublicError("Card payments are not configured for this checkout. Contact the organizer for help.");
+  }
   if (stripeKey) {
     return chargeWithStripe({
       amountCents: input.amountCents,
@@ -153,7 +161,7 @@ async function chargeWithStripe(input: {
   };
 }
 
-export async function settleTicketAuthorization(ref: string, action: "capture" | "cancel", stripeKey = process.env.STRIPE_SECRET_KEY?.trim()) {
+export async function settleTicketAuthorization(ref: string, action: "capture" | "cancel", stripeKey = getStripeSecretKey()) {
   if (ref.startsWith("pay_demo_")) return;
   if (!ref.startsWith("pi_") || !stripeKey) throw new PublicError("Configure the original payment account before reviewing this ticket.", 409);
   const Stripe = (await import("stripe")).default;
@@ -242,7 +250,7 @@ export async function refundPayment(paymentRef: string | null | undefined, optio
 }): Promise<{ mode: "stripe" | "local" }> {
   const ref = paymentRef?.trim() ?? "";
   if (!ref) return { mode: "local" };
-  const key = options?.stripeKey ?? process.env.STRIPE_SECRET_KEY?.trim();
+  const key = options?.stripeKey ?? getStripeSecretKey();
   if (options && ref.startsWith("pi_") && !key) throw new PublicError("Configure the original payment account before refunding this ticket.", 409);
   if (!ref.startsWith("pi_") || !key) {
     return { mode: "local" };

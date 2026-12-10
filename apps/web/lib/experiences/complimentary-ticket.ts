@@ -20,6 +20,9 @@ export async function addComplimentaryGuest(slug: string, desk: EventDesk, ventu
   const input = complimentarySchema.parse(raw);
   const gmail = emailConfig(desk);
   const registration = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT "id" FROM "ExperienceEvent" WHERE "slug" = ${slug} AND "ventureId" = ${ventureId} FOR UPDATE
+    `;
     const event = await tx.experienceEvent.findUnique({
       where: { slug, ventureId },
       include: { tiers: { where: { id: input.tierId, isActive: true } } },

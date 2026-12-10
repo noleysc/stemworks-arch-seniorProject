@@ -59,21 +59,11 @@ export function runtimeKeyStatus(input?: {
   const stripeSecret = isStripeConfigured();
   return {
     vercel: isVercelRuntime(),
-    database: !databaseUrl
-      ? "missing"
-      : databaseLooksLikePostgres(databaseUrl)
-        ? "postgres"
-        : "sqlite",
+    database: !databaseUrl ? "missing" : databaseLooksLikePostgres(databaseUrl) ? "postgres" : "sqlite",
     directUrl: Boolean(getDirectUrl()),
-    supabaseUrl: Boolean(
-      input?.supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL?.trim(),
-    ),
-    supabaseAnon: Boolean(
-      input?.supabaseAnon ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
-    ),
-    supabaseService: Boolean(
-      input?.supabaseService ?? process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
-    ),
+    supabaseUrl: Boolean(input?.supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
+    supabaseAnon: Boolean(input?.supabaseAnon ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()),
+    supabaseService: Boolean(input?.supabaseService ?? process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
     stripeSecret,
     stripePublishable: isStripePublishableConfigured(),
     paymentMode: stripeSecret ? "stripe" : "demo",

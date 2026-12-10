@@ -2,12 +2,7 @@
 
 import { PrismaClient } from "@prisma/client";
 
-import {
-  databaseLooksLikePostgres,
-  getDatabaseUrl,
-  getDirectUrl,
-  isVercelRuntime,
-} from "@/lib/runtime-env";
+import { databaseLooksLikePostgres, getDatabaseUrl, getDirectUrl, isVercelRuntime } from "@/lib/runtime-env";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
@@ -27,9 +22,7 @@ function assertDatabaseEnv() {
   }
 
   if (isVercelRuntime() && !databaseLooksLikePostgres(databaseUrl)) {
-    throw new Error(
-      "Vercel deployments require a Postgres DATABASE_URL (Supabase pooler), not SQLite.",
-    );
+    throw new Error("Vercel deployments require a Postgres DATABASE_URL (Supabase pooler), not SQLite.");
   }
 }
 

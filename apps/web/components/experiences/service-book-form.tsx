@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { businessToday } from "@/lib/dates";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { APPOINTMENT_TIME_OPTIONS } from "@/lib/experiences/appointment-times";
+import { paymentCheckoutHint } from "@/lib/experiences/payment-copy";
 import {
   bookableSpaServicesForDate,
   formatDuration,
@@ -306,10 +307,7 @@ export function ServiceBookForm({
         <section className="space-y-3 rounded-[1.5rem] border border-slate-900/10 bg-slate-50 p-5">
           <div>
             <h2 className="font-display text-xl text-slate-950">Pay now</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Card is charged when you book. Demo accepts Visa{" "}
-              <span className="font-mono">4242 4242 4242 4242</span>.
-            </p>
+            <p className="mt-1 text-sm text-slate-600">{paymentCheckoutHint()}</p>
           </div>
           <Field label="Name on card" htmlFor="cardholderName">
             <Input id="cardholderName" name="cardholderName" required autoComplete="cc-name" className="bg-white" />

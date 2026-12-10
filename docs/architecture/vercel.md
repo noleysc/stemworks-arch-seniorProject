@@ -26,12 +26,15 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` |
 | `STRIPE_SECRET_KEY` | Stripe test mode → `sk_test_…` |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe test mode → `pk_test_…` |
+| `JADE_EVENTS_STRIPE_SECRET_KEY` | Jade Experiences' Stripe test secret, required for paid Jade tickets |
 
 After changing env vars, **Redeploy**.
 
 ## Database on deploy
 
 `npm run build` on Vercel runs `prisma db push` before `next build` so the hosted Postgres schema matches `apps/web/prisma/schema.prisma`. Local `next build` skips that step unless `VERCEL=1`.
+
+Configure Preview with its own database so preview builds do not change the production schema.
 
 From a machine with the same `DIRECT_URL` as Vercel you can also sync manually:
 
@@ -46,3 +49,6 @@ npx prisma db push
 - `GET /api/v1/runtime/health` — keys present, `paymentMode: "stripe"` when Stripe is set
 - `GET /api/v1/supabase/health` — Auth health
 - `GET /api/experiences/events` — empty list `[]` (or existing rows), not a 500
+- Paid `/book` or ticket checkout with `4242…` appears in Stripe **Test** payments.
+
+On Vercel, paid checkout requires Stripe keys; the local card stub is disabled.
