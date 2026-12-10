@@ -20,7 +20,9 @@ function run(command, args, env = process.env) {
 function redactDatabaseUrl(url) {
   try {
     const parsed = new URL(url);
-    return `${parsed.protocol}//${parsed.username ? "***@" : ""}${parsed.host}${parsed.pathname}`;
+    // Keep username visible (e.g. postgres.ref) so pooler auth mistakes are obvious; never log the password.
+    const user = parsed.username ? `${decodeURIComponent(parsed.username)}@` : "";
+    return `${parsed.protocol}//${user}${parsed.host}${parsed.pathname}${parsed.search}`;
   } catch {
     return "(unparseable)";
   }
