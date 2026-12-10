@@ -95,7 +95,7 @@ Open **http://localhost:43123**
 
 ## Supabase
 
-Cloud project: [kcskzamqbpzxlfpqisib](https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib). Wiring notes: [docs/architecture/supabase.md](docs/architecture/supabase.md). Local desks still use SQLite until Postgres cutover.
+Cloud project: [kcskzamqbpzxlfpqisib](https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib). Wiring notes: [docs/architecture/supabase.md](docs/architecture/supabase.md). Prisma expects Postgres via `DATABASE_URL` and `DIRECT_URL` (see `apps/web/.env.example`). On Vercel also set Supabase API keys and Stripe test keys; check `GET /api/v1/runtime/health`.
 
 Candle Atelier, Jade Experiences series, Jade Haven pipeline, Postgres RLS, and live Craftybase / Marriott adapters are later slices. Stemworks does not replace the hotel property management system.
 
