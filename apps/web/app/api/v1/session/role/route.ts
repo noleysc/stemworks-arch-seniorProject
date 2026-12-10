@@ -13,33 +13,31 @@ import {
   ROLE_COOKIE,
   SESSION_COOKIE,
   homeForSession,
-  parseSessionCookie,
+  readSessionFromRequest,
   roleCookieOptions,
   sessionCookieOptions,
+  staffSessionSecret,
   type DemoSessionState,
 } from "@/lib/auth/session";
 import { isVentureKey, listVentures, type VentureKey } from "@/lib/auth/ventures";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { messagingAuth } from "@/lib/experiences/messaging-auth";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
-
-function readState(request: Request): DemoSessionState {
-  const cookie = request.headers.get("cookie") ?? "";
-  const sessionMatch = cookie.match(/(?:^|;\s*)stemworks_session=([^;]*)/);
-  const roleMatch = cookie.match(/(?:^|;\s*)stemworks_role=([^;]*)/);
-  const raw = sessionMatch?.[1] ? decodeURIComponent(sessionMatch[1]) : roleMatch?.[1];
-  return parseSessionCookie(raw);
-}
 
 function writeSession(response: NextResponse, state: DemoSessionState) {
   const session = sessionCookieOptions(state);
   response.cookies.set(session.name, session.value, {
     httpOnly: session.httpOnly,
+    secure: session.secure,
     sameSite: session.sameSite,
     path: session.path,
     maxAge: session.maxAge,
   });
+  if (state.staffEmail) {
+    response.cookies.set(ROLE_COOKIE, "", { path: "/", maxAge: 0 });
+    return;
+  }
   const legacy = roleCookieOptions(state.appOwner ? "owner" : state.role);
   response.cookies.set(legacy.name, legacy.value, {
     httpOnly: legacy.httpOnly,
@@ -49,9 +47,14 @@ function writeSession(response: NextResponse, state: DemoSessionState) {
   });
 }
 
-function clearSession(response: NextResponse) {
+async function clearSession(response: NextResponse) {
   response.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
   response.cookies.set(ROLE_COOKIE, "", { path: "/", maxAge: 0 });
+  try {
+    await messagingAuth()?.auth.signOut({ scope: "local" });
+  } catch {
+    // The desk session is cleared even if Supabase is unavailable.
+  }
 }
 
 function sessionPayload(state: DemoSessionState) {
@@ -72,12 +75,12 @@ function sessionPayload(state: DemoSessionState) {
 }
 
 export async function GET(request: Request) {
-  const state = readState(request);
+  const state = readSessionFromRequest(request);
   return NextResponse.json({
     ...sessionPayload(state),
     staffAuthRequired: staffAuthRequired(),
     demoLoginAllowed: demoLoginAllowed(),
-    supabaseConfigured: isSupabaseConfigured(),
+    supabaseConfigured: isSupabaseConfigured() && Boolean(staffSessionSecret()),
     ventures: listVentures(),
     roles: listRoles(state.activeVenture).map((item) => ({
       key: item.key,
@@ -108,48 +111,44 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Send a JSON body with an action." }, { status: 400 });
   }
 
-  const state = readState(request);
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Send a JSON body with an action." }, { status: 400 });
+  const state = readSessionFromRequest(request);
   const action = body.action ?? (body.role || body.venture ? "login" : undefined);
 
   if (action === "logout") {
     const response = NextResponse.json({ ok: true, homeHref: "/login" });
-    clearSession(response);
+    await clearSession(response);
     return response;
   }
 
   if (action === "login_staff") {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() || !staffSessionSecret()) {
       return NextResponse.json({ error: "Staff sign-in is not configured yet." }, { status: 503 });
     }
-    const email = body.email?.trim().toLowerCase() ?? "";
-    const password = body.password ?? "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
     if (!email || !password) {
       return NextResponse.json({ error: "Enter your email and password." }, { status: 400 });
     }
     const membership = membershipForEmail(email);
     if (!membership) {
-      return NextResponse.json({ error: "That account is not on the staff list." }, { status: 403 });
+      return NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
     }
     try {
-      const supabase = createSupabaseServerClient();
+      const supabase = messagingAuth();
+      if (!supabase) return NextResponse.json({ error: "Staff sign-in is not configured yet." }, { status: 503 });
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error || !data.user) {
+      if (error || data.user?.email?.trim().toLowerCase() !== email || !data.session) {
         return NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
       }
-      if (!data.user.email_confirmed_at && data.user.confirmed_at == null) {
-        // Legacy projects may only set confirmed_at; allow either.
-        const confirmed = Boolean(
-          (data.user as { email_confirmed_at?: string | null; confirmed_at?: string | null }).email_confirmed_at
-            ?? (data.user as { confirmed_at?: string | null }).confirmed_at,
-        );
-        if (!confirmed) {
-          return NextResponse.json({ error: "Confirm your email before signing in." }, { status: 403 });
-        }
+      if (!data.user?.email_confirmed_at && !data.user?.confirmed_at) {
+        await supabase.auth.signOut({ scope: "local" });
+        return NextResponse.json({ error: "Confirm your email before signing in." }, { status: 403 });
       }
     } catch {
       return NextResponse.json({ error: "Staff sign-in is temporarily unavailable." }, { status: 503 });
     }
-    const next = sessionFromMembership(membership);
+    const next = { ...sessionFromMembership(membership), staffEmail: email };
     const response = NextResponse.json(sessionPayload(next));
     writeSession(response, next);
     return response;
@@ -228,6 +227,6 @@ export async function POST(request: Request) {
 
 export async function DELETE() {
   const response = NextResponse.json({ ok: true, homeHref: "/login" });
-  clearSession(response);
+  await clearSession(response);
   return response;
 }

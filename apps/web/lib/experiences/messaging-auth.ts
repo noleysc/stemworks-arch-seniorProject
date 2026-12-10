@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { MESSAGING_AUTH_COOKIE } from "@/lib/auth/session";
 import { PublicError } from "@/lib/experiences/errors";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
@@ -18,7 +19,7 @@ export function messagingAuth() {
   if (!url || !key) return null;
   const store = cookies();
   return createServerClient(url, key, {
-    cookieOptions: { name: "stemworks-messaging-auth", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
+    cookieOptions: { name: MESSAGING_AUTH_COOKIE, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
     cookies: {
       getAll: () => store.getAll(),
       setAll: (values) => {

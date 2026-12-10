@@ -11,7 +11,7 @@ import { eventDeskForVenture, eventStripeKey, eventVenture } from "@/lib/experie
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, referralSource, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
-import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { emailConfig, smsConfig, supportsTicketEmail } from "@/lib/experiences/messaging-config";
 import { registrationNotice, sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
@@ -28,8 +28,8 @@ export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
   const input = rsvpInputSchema.parse(raw);
   const { desk, config, receipt } = await prisma.$transaction(async (tx) => {
-    // Acquire SQLite's write lock before reading capacity or accepting payment.
-    await tx.$executeRaw`UPDATE "ExperienceEvent" SET "id" = "id" WHERE "slug" = ${slug}`;
+    // Lock this event before reading capacity or accepting payment.
+    await tx.$queryRaw`SELECT "id" FROM "ExperienceEvent" WHERE "slug" = ${slug} FOR UPDATE`;
     const event = await tx.experienceEvent.findUnique({
       where: { slug },
       include: {
@@ -46,11 +46,11 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     const desk = eventDeskForVenture(event.venture.key);
     const config = emailConfig(desk);
     const receipt = await purchaseTickets(tx, event, input, desk, {
-      queueTicketEmail: Boolean(config), smsEnabled: Boolean(config && smsConfig(desk)),
+      queueTicketEmail: supportsTicketEmail(config?.provider), smsEnabled: Boolean(config && smsConfig(desk)),
     });
     return { desk, config, receipt };
   }, { timeout: 30_000 });
-  if (config && receipt.confirmationCode) {
+  if (config?.provider === "gmail" && receipt.confirmationCode) {
     try {
       await sendTicketEmail(receipt.confirmationCode, config, desk);
     } catch {
@@ -173,44 +173,43 @@ async function purchaseTickets(
     stripeKey: eventStripeKey(desk),
   }) : null;
 
-  const registration = await saveRegistrationWithUniqueCode(tx, {
-    existingId: existing?.id ?? null,
-    eventId: event.id,
-    desk,
-    guestId: guest.id,
-    queueTicketEmail: messaging.queueTicketEmail,
-    build: (confirmationCode) => ({
-      status,
-      partySize: order.quantity,
-      ticketQuantity: order.quantity,
-      ticketMix: mix,
-      amountDueCents,
-      amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
-      refundedCents: 0,
-      confirmationCode: status === "confirmed" ? confirmationCode : null,
-      manageToken: randomBytes(24).toString("base64url"),
-      paymentRef: charge?.paymentRef ?? null,
-      paymentStatus: status !== "confirmed" ? (charge ? "authorized" : "unpaid") : amountDueCents === 0 ? "comped" : "paid",
-      paymentBrand: charge?.last4 ? charge.brand : null,
-      paymentLast4: charge?.last4 || null,
-      paidAt: status === "confirmed" ? charge?.paidAt ?? null : null,
-      tierId: tier.id,
-      showOnGuestWall: input.showOnGuestWall,
-      wallName: wallFirstName(input.fullName),
-      guestNote: emptyToNull(input.guestNote),
-      notes: emptyToNull(input.notes),
-      checkedInAt: null,
-      registrationAnswers: JSON.stringify(answers),
-      promoCode: input.promoCode || null,
-      referralSource: referralSource(input.referralSource),
-      feedbackRating: null,
-      feedbackText: null,
-      smsReminderPhone,
-      smsReminderConsentAt: smsReminderPhone ? new Date() : null,
-      smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,
-    }),
-  });
-  const confirmationCode = registration.confirmationCode;
+  const confirmationCode = status === "confirmed" ? await nextConfirmationCode(tx, desk) : null;
+  const manageToken = randomBytes(24).toString("base64url");
+  const message = status === "confirmed" ? ticketEmail(confirmationCode!) : registrationNotice(manageToken, status);
+  const data = {
+    status,
+    partySize: order.quantity,
+    ticketQuantity: order.quantity,
+    ticketMix: mix,
+    amountDueCents,
+    amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
+    refundedCents: 0,
+    confirmationCode,
+    manageToken,
+    paymentRef: charge?.paymentRef ?? null,
+    paymentStatus: status !== "confirmed" ? (charge ? "authorized" : "unpaid") : amountDueCents === 0 ? "comped" : "paid",
+    paymentBrand: charge?.last4 ? charge.brand : null,
+    paymentLast4: charge?.last4 || null,
+    paidAt: status === "confirmed" ? charge?.paidAt ?? null : null,
+    tierId: tier.id,
+    showOnGuestWall: input.showOnGuestWall,
+    wallName: wallFirstName(input.fullName),
+    guestNote: emptyToNull(input.guestNote),
+    notes: emptyToNull(input.notes),
+    checkedInAt: null,
+    registrationAnswers: JSON.stringify(answers),
+    promoCode: input.promoCode || null,
+    referralSource: referralSource(input.referralSource),
+    feedbackRating: null,
+    feedbackText: null,
+    smsReminderPhone,
+    smsReminderConsentAt: smsReminderPhone ? new Date() : null,
+    smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,
+    messages: messaging.queueTicketEmail ? { create: message } : undefined,
+  };
+  const registration = existing
+    ? await tx.eventRegistration.update({ where: { id: existing.id }, data })
+    : await tx.eventRegistration.create({ data: { ...data, eventId: event.id, guestId: guest.id } });
 
   for (const vendor of event.vendors) {
     const granted = Boolean(input.vendorOptIns[vendor.businessKey]);
@@ -380,10 +379,13 @@ async function upsertCrmContact(tx: Prisma.TransactionClient, input: {
   });
 }
 
-/** Globally unique. confirmationCode is unique across all events, not per event. */
-export async function nextConfirmationCode(client: Pick<typeof prisma, "eventRegistration"> = prisma, desk: EventDesk = DEFAULT_EVENT_DESK) {
+/** Allocate and persist the code in the same transaction across all events for this desk. */
+export async function nextConfirmationCode(client: Prisma.TransactionClient, desk: EventDesk) {
   const year = new Date().getUTCFullYear();
   const prefix = `${EVENT_DESKS[desk].code}-${year}`;
+  await client.$queryRaw`
+    SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${`stemworks-ticket-code:${prefix}`}, 0))
+  `;
   const total = await client.eventRegistration.count({ where: { confirmationCode: { startsWith: prefix } } });
 
   for (let offset = 0; offset < 32; offset += 1) {
@@ -403,69 +405,6 @@ export async function nextConfirmationCode(client: Pick<typeof prisma, "eventReg
   }
 
   return `${prefix}-${Date.now().toString(36).toUpperCase()}`;
-}
-
-async function saveRegistrationWithUniqueCode(tx: Prisma.TransactionClient, input: {
-  existingId: string | null;
-  eventId: string;
-  desk: EventDesk;
-  guestId: string;
-  queueTicketEmail: boolean;
-  build: (confirmationCode: string) => {
-    status: "confirmed" | "pending" | "waitlisted";
-    partySize: number;
-    ticketQuantity: number;
-    ticketMix: string | null;
-    amountDueCents: number;
-    amountPaidCents: number;
-    confirmationCode: string | null;
-    manageToken: string;
-    paymentRef: string | null;
-    paymentStatus: string;
-    paymentBrand: string | null;
-    paymentLast4: string | null;
-    paidAt: Date | null;
-    tierId: string;
-    showOnGuestWall: boolean;
-    wallName: string;
-    guestNote: string | null;
-    notes: string | null;
-    checkedInAt: null;
-  };
-}) {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const confirmationCode = await nextConfirmationCode(tx, input.desk);
-    const registration = input.build(confirmationCode);
-    const message = registration.status === "confirmed" ? ticketEmail(confirmationCode)
-      : registrationNotice(registration.manageToken, registration.status);
-    const data = { ...registration, messages: input.queueTicketEmail ? { create: message } : undefined };
-    try {
-      if (input.existingId) {
-        return await tx.eventRegistration.update({
-          where: { id: input.existingId },
-          data,
-        });
-      }
-      return await tx.eventRegistration.create({
-        data: {
-          eventId: input.eventId,
-          guestId: input.guestId,
-          ...data,
-        },
-      });
-    } catch (error) {
-      lastError = error;
-      const code =
-        error && typeof error === "object" && "code" in error
-          ? String((error as { code?: string }).code)
-          : "";
-      if (code !== "P2002") throw error;
-    }
-  }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("Could not assign a unique confirmation code.");
 }
 
 function emptyToNull(value: string | undefined) {

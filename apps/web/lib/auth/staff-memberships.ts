@@ -27,8 +27,8 @@ export function staffAuthRequired(): boolean {
 }
 
 export function demoLoginAllowed(): boolean {
-  if (!staffAuthRequired()) return true;
-  return process.env.ALLOW_DEMO_LOGIN === "true";
+  const configured = process.env.ALLOW_DEMO_LOGIN;
+  return configured === undefined ? !staffAuthRequired() : configured === "true";
 }
 
 export function parseStaffMemberships(
@@ -46,7 +46,7 @@ export function parseStaffMemberships(
   const out: Record<string, StaffMembership> = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     const emailKey = key.trim().toLowerCase();
-    if (!emailKey) continue;
+    if (!emailKey.includes("@")) continue;
     const result = membershipSchema.safeParse(value);
     if (!result.success) continue;
     if ("appOwner" in result.data && result.data.appOwner === true) {
@@ -71,7 +71,8 @@ export function parseStaffMemberships(
 export function membershipForEmail(email: string): StaffMembership | null {
   const key = email.trim().toLowerCase();
   if (!key) return null;
-  return parseStaffMemberships()[key] ?? null;
+  const memberships = parseStaffMemberships();
+  return Object.hasOwn(memberships, key) ? memberships[key] : null;
 }
 
 export function sessionFromMembership(membership: StaffMembership): DemoSessionState {

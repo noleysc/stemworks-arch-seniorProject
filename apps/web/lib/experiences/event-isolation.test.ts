@@ -120,6 +120,36 @@ test("concurrent checkouts cannot both claim the last ticket", async (t) => {
   assert.equal((await getEventBySlug(event.slug))?.ticketCount, 1);
 });
 
+test("concurrent checkouts for different events get distinct confirmation codes", async (t) => {
+  const eventIds: string[] = [];
+  const checkouts: { slug: string; email: string }[] = [];
+  const key = randomUUID();
+  t.after(async () => {
+    const emails = checkouts.map(({ email }) => email);
+    await prisma.consentAudit.deleteMany({ where: { guest: { email: { in: emails } } } });
+    await prisma.experienceEvent.deleteMany({ where: { id: { in: eventIds } } });
+    await prisma.guestProfile.deleteMany({ where: { email: { in: emails } } });
+  });
+  for (const index of [1, 2, 3, 4]) {
+    const event = await createOwnerEvent({
+      title: `Concurrent checkout ${key} ${index}`, summary: "Confirmation code check",
+      startsOn: "2048-06-01", startsAtLabel: "5:00 PM", capacity: 1, publish: true,
+      tiers: [{ label: "General", quantityAvailable: 1, price: 0 }],
+    });
+    eventIds.push(event.id);
+    checkouts.push({ slug: event.slug, email: `${key}-${index}@example.com` });
+  }
+  const results = await Promise.allSettled(checkouts.map(({ slug, email }) => submitRsvp(slug, {
+    fullName: "Concurrent checkout guest", email, phone: "2395550100", tierKey: "general",
+  })));
+  const codes = results.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    assert.ok(result.value.confirmationCode);
+    return result.value.confirmationCode;
+  });
+  assert.equal(new Set(codes).size, checkouts.length);
+});
+
 test("a mixed order respects each ticket tier, quotes one total, and reports both tiers", async (t) => {
   const key = randomUUID();
   const email = `${key}@example.com`;

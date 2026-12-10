@@ -11,6 +11,10 @@ export function campaignDisplayName(businessName: string) {
   return `${businessName} via Stemworks`;
 }
 
+export function supportsTicketEmail(provider: string | undefined) {
+  return provider === "gmail" || provider === "demo";
+}
+
 export function emailConfig(desk: EventDesk = DEFAULT_EVENT_DESK) {
   if (desk === "jade") {
     const { JADE_EVENTS_GMAIL_SMTP_USER: from, JADE_EVENTS_GMAIL_SMTP_APP_PASSWORD: appPassword,

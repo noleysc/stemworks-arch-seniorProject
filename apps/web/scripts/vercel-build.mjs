@@ -4,14 +4,15 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-require("./ensure-prisma-env.mjs");
+const prisma = require.resolve("prisma/build/index.js");
+const next = require.resolve("next/dist/bin/next");
 
-function run(command, args, env = process.env) {
-  const result = spawnSync(command, args, {
+function run(script, args, env = process.env) {
+  const result = spawnSync(process.execPath, [script, ...args], {
     stdio: "inherit",
     env,
-    shell: process.platform === "win32",
   });
+  if (result.error) throw result.error;
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -21,8 +22,8 @@ function redactDatabaseUrl(url) {
   try {
     const parsed = new URL(url);
     // Keep username visible (e.g. postgres.ref) so pooler auth mistakes are obvious; never log the password.
-    const user = parsed.username ? `${decodeURIComponent(parsed.username)}@` : "";
-    return `${parsed.protocol}//${user}${parsed.host}${parsed.pathname}${parsed.search}`;
+    const user = parsed.username ? `${parsed.username}@` : "";
+    return `${parsed.protocol}//${user}${parsed.host}`;
   } catch {
     return "(unparseable)";
   }
@@ -41,25 +42,26 @@ function withConnectTimeout(url) {
   }
 }
 
-run("npx", ["prisma", "generate"]);
+const isHostedBuild = process.env.VERCEL === "1";
+if (isHostedBuild) {
+  const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+  if (!/^postgres(ql)?:\/\//i.test(databaseUrl)) {
+    console.error("DATABASE_URL must be a Postgres URI on Vercel (Supabase pooler).");
+    process.exit(1);
+  }
+  process.env.DIRECT_URL = process.env.DIRECT_URL?.trim() || databaseUrl;
+}
+
+run(prisma, ["generate"]);
 
 // Hosted builds have real DATABASE_URL / DIRECT_URL; sync schema before Next build.
-if (process.env.VERCEL === "1") {
-  const databaseUrl = withConnectTimeout(process.env.DATABASE_URL?.trim() ?? "");
-  const directUrl = withConnectTimeout(
-    process.env.DIRECT_URL?.trim() || databaseUrl,
-  );
+if (isHostedBuild) {
+  const databaseUrl = withConnectTimeout(process.env.DATABASE_URL.trim());
+  const directUrl = withConnectTimeout(process.env.DIRECT_URL);
 
   console.log("Vercel build: running prisma db push against hosted Postgres…");
   console.log(`  DATABASE_URL host: ${redactDatabaseUrl(databaseUrl)}`);
   console.log(`  DIRECT_URL host:   ${redactDatabaseUrl(directUrl)}`);
-
-  if (!databaseUrl || !/^postgres(ql)?:\/\//i.test(databaseUrl)) {
-    console.error(
-      "DATABASE_URL must be a Postgres URI on Vercel (Supabase pooler).",
-    );
-    process.exit(1);
-  }
 
   const env = {
     ...process.env,
@@ -67,11 +69,11 @@ if (process.env.VERCEL === "1") {
     DIRECT_URL: directUrl,
   };
 
-  const result = spawnSync("npx", ["prisma", "db", "push", "--skip-generate"], {
+  const result = spawnSync(process.execPath, [prisma, "db", "push", "--skip-generate"], {
     stdio: "inherit",
     env,
-    shell: process.platform === "win32",
   });
+  if (result.error) throw result.error;
 
   if (result.status !== 0) {
     console.error(`
@@ -88,4 +90,4 @@ Check in Supabase + Vercel:
   }
 }
 
-run("npx", ["next", "build"]);
+run(next, ["build"]);

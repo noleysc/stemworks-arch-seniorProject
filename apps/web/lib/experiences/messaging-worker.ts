@@ -7,7 +7,7 @@ import { eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { storedTicketLines, ticketLabels } from "@/lib/experiences/ticket-mix";
 import { feedbackOpensAt, REMINDER_LEAD_MS } from "@/lib/experiences/event-time";
-import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } from "@/lib/experiences/messaging-config";
+import { campaignDisplayName, requireEmailConfig, smsConfig, supportsTicketEmail, unsubscribeToken } from "@/lib/experiences/messaging-config";
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
 
 type Config = ReturnType<typeof requireEmailConfig>;
@@ -170,7 +170,7 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     if (!["confirmed", "attended"].includes(row.status)) return null;
     if (!row.guest.email || !row.confirmationCode || (!update && job.dedupeKey !== ticketEmail(row.confirmationCode).dedupeKey)) return null;
     // Ticket ICS attaches via Gmail SMTP; demo accepts without delivery. Resend waits for live mail.
-    if (config.provider !== "gmail" && config.provider !== "demo") return { defer: new Date(+now + 60_000) };
+    if (!supportsTicketEmail(config.provider)) return { defer: new Date(+now + 60_000) };
     const when = formatEventWhen(event.startsOn, event.startsAtLabel);
     const zone = event.timeZone && event.startsAtLabel ? ` (${formatTimeZone(event.timeZone)})` : "";
     const link = `${config.origin}/e/${encodeURIComponent(event.slug)}`;

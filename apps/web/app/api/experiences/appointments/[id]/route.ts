@@ -2,7 +2,10 @@
 
 import { NextResponse } from "next/server";
 
+import { canOperateVenture, readSessionFromRequest } from "@/lib/auth/session";
+import { staffAuthRequired } from "@/lib/auth/staff-memberships";
 import { errorResponse } from "@/lib/experiences/api-error";
+import { PublicError } from "@/lib/experiences/errors";
 import {
   cancelAppointment,
   getAppointment,
@@ -25,7 +28,19 @@ export async function GET(_request: Request, context: Context) {
 
 export async function PATCH(request: Request, context: Context) {
   try {
-    const body = await request.json();
+    let body = await request.json();
+    if (staffAuthRequired() && !canOperateVenture(readSessionFromRequest(request), "pampered_soul")) {
+      const action = body?.action;
+      const code = typeof body?.confirmationCode === "string" ? body.confirmationCode.trim().toUpperCase() : "";
+      if (!code || (action !== "reschedule" && action !== "cancel")) {
+        throw new PublicError("Use your booking confirmation code to manage this appointment.", 403);
+      }
+      const appointment = await getAppointment(context.params.id);
+      if (appointment.confirmationCode !== code) {
+        throw new PublicError("The confirmation code does not match this appointment.", 403);
+      }
+      body = { action, appointmentOn: body.appointmentOn, startsAtLabel: body.startsAtLabel };
+    }
     if (body?.action === "reschedule") {
       const appointment = await rescheduleAppointment(context.params.id, body);
       return NextResponse.json({ appointment });

@@ -1,4 +1,4 @@
-import { getDemoSession, parseSessionCookie, SESSION_COOKIE, ROLE_COOKIE } from "@/lib/auth/session";
+import { readSessionFromRequest, type DemoSessionState } from "@/lib/auth/session";
 import { ensureJadeExperiences, ensurePamperedEvents, JADE_EXPERIENCES } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
 import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
@@ -23,7 +23,7 @@ export function deskFromRequest(request: Request): EventDesk {
   throw new PublicError("Choose an event desk.", 400);
 }
 
-export function canUseEventDesk(state: ReturnType<typeof getDemoSession> | ReturnType<typeof parseSessionCookie>, desk: EventDesk, owner = false) {
+export function canUseEventDesk(state: DemoSessionState, desk: EventDesk, owner = false) {
   return state.signedIn && (state.appOwner || (
     state.activeVenture === (desk === "jade" ? "diaz_ventures" : "pampered_soul") &&
     (state.role === "owner" || (!owner && state.role === "employee"))
@@ -40,11 +40,4 @@ export async function requireEventDesk(request: Request, owner = true) {
   return { desk, venture: await eventVenture(desk) };
 }
 
-export function eventRequestSession(request: Request) {
-  const read = (name: string) => {
-    const raw = request.headers.get("cookie")?.split(";").map((value) => value.trim())
-      .find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);
-    try { return raw ? decodeURIComponent(raw) : undefined; } catch { return undefined; }
-  };
-  return parseSessionCookie(read(SESSION_COOKIE) ?? read(ROLE_COOKIE));
-}
+export const eventRequestSession = readSessionFromRequest;

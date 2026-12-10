@@ -46,10 +46,7 @@ test("runtimeKeyStatus reports stripe demo vs configured without leaking secrets
   } finally {
     if (previousSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = previousSecret;
-    if (previousPublishable === undefined) {
-      delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-    } else {
-      process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = previousPublishable;
-    }
+    if (previousPublishable === undefined) delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = previousPublishable;
   }
 });

@@ -3,7 +3,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { appOwnerAllowsPath, homeForRole, isPublicPath, roleAllowsPath } from "@/lib/auth/roles";
-import { homeForSession, parseSessionCookie } from "@/lib/auth/session";
+import { canOperateVenture, homeForSession, MESSAGING_AUTH_COOKIE, readSessionFromCookieStore } from "@/lib/auth/session";
+import { staffAuthRequired } from "@/lib/auth/staff-memberships";
 
 /** Old paths → three named desks. */
 const LEGACY_REWRITES: Array<{ from: RegExp; to: (match: RegExpMatchArray) => string }> = [
@@ -21,10 +22,47 @@ function redirectTo(request: NextRequest, home: string) {
   return NextResponse.redirect(url);
 }
 
+function isPublicApi(pathname: string, method: string) {
+  if ([
+    "/api/v1/session/role", "/api/v1/runtime/health", "/api/v1/supabase/health",
+    "/api/experiences/messaging/run",
+  ].includes(pathname) || pathname.startsWith("/api/experiences/messaging/unsubscribe/")) return true;
+  if (method === "GET" && [
+    "/api/experiences/availability", "/api/experiences/appearance", "/api/experiences/appointments/lookup",
+  ].includes(pathname)) return true;
+  if (method === "POST") {
+    return pathname === "/api/experiences/appointments" || /^\/api\/experiences\/events\/[^/]+\/(?:quote|rsvp)$/.test(pathname);
+  }
+  return method === "PATCH" && /^\/api\/experiences\/appointments\/[^/]+$/.test(pathname);
+}
+
+function staffApiAccess(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  if (!staffAuthRequired() || isPublicApi(pathname, request.method)) return NextResponse.next();
+  const session = readSessionFromCookieStore(request.cookies);
+  if (!session.signedIn) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+  if (session.appOwner || /^\/api\/experiences\/events\/[^/]+\/vendor-view$/.test(pathname)) return NextResponse.next();
+
+  let venture: string = session.activeVenture;
+  if (pathname.startsWith("/api/jade/")) venture = "diaz_ventures";
+  if (/^\/api\/(?:bookings|rentals)(?:\/|$)/.test(pathname)) venture = "luminary";
+  if (pathname.startsWith("/api/experiences/")) {
+    venture = searchParams.get("desk") === "jade" &&
+      /^\/api\/experiences\/(?:events|appearance|scorecard|calendar|consent|crm|registrations)(?:\/|$)/.test(pathname)
+      ? "diaz_ventures" : "pampered_soul";
+  }
+  if (pathname === "/api/v1/dashboard" || pathname === "/api/v1/todos") {
+    venture = searchParams.get("tenant") ?? (pathname === "/api/v1/dashboard" ? "luminary" : session.activeVenture);
+  }
+  return canOperateVenture(session, venture)
+    ? NextResponse.next()
+    : NextResponse.json({ error: "Sign in to the correct venture desk first." }, { status: 403 });
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (pathname.startsWith("/api")) return NextResponse.next();
+  if (pathname.startsWith("/api/")) return staffApiAccess(request);
   if (pathname === "/vendor/marketing" || pathname.startsWith("/unsubscribe/marketing/")) return NextResponse.next();
 
   for (const rule of LEGACY_REWRITES) {
@@ -44,12 +82,15 @@ export function middleware(request: NextRequest) {
     const response = NextResponse.redirect(url);
     response.cookies.set("stemworks_session", "", { path: "/", maxAge: 0 });
     response.cookies.set("stemworks_role", "", { path: "/", maxAge: 0 });
+    for (const { name } of request.cookies.getAll()) {
+      if (name === MESSAGING_AUTH_COOKIE || name.startsWith(`${MESSAGING_AUTH_COOKIE}.`)) {
+        response.cookies.set(name, "", { path: "/", maxAge: 0 });
+      }
+    }
     return response;
   }
 
-  const sessionRaw = request.cookies.get("stemworks_session")?.value;
-  const legacyRole = request.cookies.get("stemworks_role")?.value;
-  const state = parseSessionCookie(sessionRaw ?? legacyRole);
+  const state = readSessionFromCookieStore(request.cookies);
 
   if (!state.signedIn) {
     if (isPublicPath(pathname)) return NextResponse.next();

@@ -45,6 +45,7 @@ export function LoginGate() {
     void (async () => {
       try {
         const response = await fetch("/api/v1/session/role", { method: "GET" });
+        if (!response.ok) throw new Error("Could not load sign-in options.");
         const payload = (await response.json()) as SessionMeta;
         if (cancelled) return;
         setMeta(payload);
@@ -56,9 +57,10 @@ export function LoginGate() {
         if (!cancelled) {
           setMeta({
             staffAuthRequired: false,
-            demoLoginAllowed: true,
+            demoLoginAllowed: false,
             supabaseConfigured: false,
           });
+          setError("Could not load sign-in options. Refresh the page to try again.");
         }
       } finally {
         if (!cancelled) setLoadingMeta(false);
