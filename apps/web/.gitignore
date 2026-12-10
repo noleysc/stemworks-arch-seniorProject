@@ -38,3 +38,8 @@ next-env.d.ts
 # local booking database
 /prisma/dev.db
 /prisma/dev.db-journal
+
+# local env
+.env
+.env.*
+!.env.example

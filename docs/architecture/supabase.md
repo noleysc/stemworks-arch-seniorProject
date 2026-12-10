@@ -1,6 +1,6 @@
 # Supabase
 
-Stemworks is wired to a Supabase project so the repo can connect through Supabase GitHub Integration. Local desks still use SQLite until a Postgres cutover; this document covers project identity, runtime clients, and dashboard connection.
+Stemworks is wired to a Supabase project so the repo can connect through Supabase GitHub Integration. Prisma uses **Postgres** (`DATABASE_URL` + `DIRECT_URL`); see [vercel.md](vercel.md) for hosted wiring. This document covers project identity, runtime clients, and dashboard connection.
 
 ## Project
 

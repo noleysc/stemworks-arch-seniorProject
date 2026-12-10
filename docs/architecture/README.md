@@ -26,6 +26,7 @@ Companion documents:
 - [architecture-questions.md](architecture-questions.md) — decisions still required for that pilot
 - [competitive-differentiation.md](competitive-differentiation.md) — what we refuse to copy from Eventbrite / Partiful / Square / HoneyBook
 - [supabase.md](supabase.md) — hosted Postgres project wiring
+- [vercel.md](vercel.md) — Vercel Root Directory, env vars, and deploy-time `db push`
 
 ## System
 

@@ -4,12 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 43123",
-    "build": "next build",
+    "build": "node ./scripts/vercel-build.mjs",
     "start": "next start -H 0.0.0.0 -p 43123",
     "lint": "next lint",
     "db:push": "prisma db push",
-    "postinstall": "prisma generate",
-    "test": "tsx --test lib/*.test.ts lib/**/*.test.ts"
+    "postinstall": "node ./scripts/ensure-prisma-env.mjs && prisma generate",
+    "test": "node --env-file=.env --import tsx --test lib/*.test.ts lib/**/*.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
