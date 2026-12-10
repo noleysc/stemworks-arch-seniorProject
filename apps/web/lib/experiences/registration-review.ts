@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { PublicError } from "@/lib/experiences/errors";
-import { emailConfig } from "@/lib/experiences/messaging-config";
+import { emailConfig, supportsTicketEmail } from "@/lib/experiences/messaging-config";
 import { registrationNotice, sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { settleTicketAuthorization } from "@/lib/experiences/payments";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
@@ -44,6 +44,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
   }
 
   const config = emailConfig(desk);
+  const queueEmail = supportsTicketEmail(config?.provider);
   const reviewed = await prisma.$transaction(async (tx) => {
     const row = await tx.eventRegistration.findUniqueOrThrow({ where: { id: result.id } });
     if (row.status !== interim) return row;
@@ -52,7 +53,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
         where: { id: row.id },
         data: {
           status: "declined", paymentStatus: "unpaid",
-          messages: config?.provider === "gmail" && row.manageToken ? { create: registrationNotice(row.manageToken, "declined") } : undefined,
+          messages: queueEmail && row.manageToken ? { create: registrationNotice(row.manageToken, "declined") } : undefined,
         },
       });
     }
@@ -62,7 +63,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
       data: {
         status: "confirmed", confirmationCode, paidAt: new Date(), amountPaidCents: row.amountDueCents,
         paymentStatus: row.amountDueCents > 0 ? "paid" : "comped",
-        messages: config?.provider === "gmail" ? { create: ticketEmail(confirmationCode) } : undefined,
+        messages: queueEmail ? { create: ticketEmail(confirmationCode) } : undefined,
       },
     });
   });

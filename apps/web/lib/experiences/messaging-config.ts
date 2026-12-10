@@ -11,6 +11,10 @@ export function campaignDisplayName(businessName: string) {
   return `${businessName} via Stemworks`;
 }
 
+export function supportsTicketEmail(provider: string | undefined) {
+  return provider === "gmail" || provider === "demo";
+}
+
 export function emailConfig(desk: EventDesk = DEFAULT_EVENT_DESK) {
   if (desk === "jade") {
     const { JADE_EVENTS_GMAIL_SMTP_USER: from, JADE_EVENTS_GMAIL_SMTP_APP_PASSWORD: appPassword,
@@ -28,6 +32,14 @@ export function emailConfig(desk: EventDesk = DEFAULT_EVENT_DESK) {
     const origin = publicOrigin(url);
     if (!origin) return null;
     const common = { origin, jobSecret, unsubscribeSecret };
+    // Hosted demo path: queue + worker run without SMTP. Swap to gmail/resend for live delivery.
+    if (provider === "demo") {
+      return {
+        ...common,
+        provider: "demo" as const,
+        from: (from?.trim() || "demo@stemworks.local"),
+      } as const;
+    }
     if (provider === "gmail") {
       const sender = gmailSender.safeParse({ from: GMAIL_SMTP_USER, appPassword: GMAIL_SMTP_APP_PASSWORD });
       if (!sender.success) return null;

@@ -62,13 +62,15 @@ export async function createTodo(tenantKey: string, raw: z.input<typeof createTo
   });
 }
 
-export async function setTodoDone(todoId: string, done: boolean) {
+export async function setTodoDone(todoId: string, done: boolean, tenantKey?: string) {
   return prisma.dashboardTodo.update({
-    where: { id: todoId },
+    where: { id: todoId, tenant: tenantKey ? { key: tenantKey } : undefined },
     data: { done },
   });
 }
 
-export async function deleteTodo(todoId: string) {
-  return prisma.dashboardTodo.delete({ where: { id: todoId } });
+export async function deleteTodo(todoId: string, tenantKey?: string) {
+  return prisma.dashboardTodo.delete({
+    where: { id: todoId, tenant: tenantKey ? { key: tenantKey } : undefined },
+  });
 }

@@ -16,7 +16,7 @@ import { eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { EVENT_TIME_ZONE, eventEnd, eventTimeInput, resolveEventStart } from "@/lib/experiences/event-time";
-import { emailConfig } from "@/lib/experiences/messaging-config";
+import { emailConfig, supportsTicketEmail } from "@/lib/experiences/messaging-config";
 import { registrationQuestionsSchema } from "@/lib/experiences/registration-questions";
 import { reservedStatuses, ticketAvailability, ticketAvailabilitySchema } from "@/lib/experiences/ticket-availability";
 import { eventPromosSchema } from "@/lib/experiences/event-promo";
@@ -300,7 +300,7 @@ export async function cancelEvent(slug: string, desk?: EventDesk) {
     const cancelled = await tx.experienceEvent.update({
       where: { id: event.id }, data: { status: "cancelled", calendarRevision: { increment: 1 } },
     });
-    if (["open", "full"].includes(event.status) && emailConfig(desk)?.provider === "gmail") {
+    if (["open", "full"].includes(event.status) && supportsTicketEmail(emailConfig(desk)?.provider)) {
       const guests = await tx.eventRegistration.findMany({ where: { eventId: event.id, status: "confirmed" }, select: { id: true } });
       await tx.outboundMessage.createMany({ data: guests.map(({ id }) => ({
         registrationId: id, kind: "event_update", dedupeKey: `event-update:${id}:${cancelled.calendarRevision}`,
@@ -453,7 +453,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
       },
     });
 
-    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig(desk)?.provider === "gmail") {
+    if (calendarChanged && ["open", "full"].includes(updated.status) && supportsTicketEmail(emailConfig(desk)?.provider)) {
       const recipients = await tx.eventRegistration.findMany({
         where: { eventId: event.id, status: "confirmed" }, select: { id: true },
       });

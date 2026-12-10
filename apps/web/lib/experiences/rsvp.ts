@@ -11,7 +11,7 @@ import { eventDeskForVenture, eventStripeKey, eventVenture } from "@/lib/experie
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, referralSource, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
 import { registrationDetailsSchema, reminderPhone, SMS_REMINDER_DISCLOSURE } from "@/lib/experiences/checkout-input";
-import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { emailConfig, smsConfig, supportsTicketEmail } from "@/lib/experiences/messaging-config";
 import { registrationNotice, sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { readRegistrationQuestions } from "@/lib/experiences/registration-questions";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
@@ -27,7 +27,7 @@ export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
 
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
   const input = rsvpInputSchema.parse(raw);
-  const { desk, gmail, receipt } = await prisma.$transaction(async (tx) => {
+  const { desk, config, receipt } = await prisma.$transaction(async (tx) => {
     // Lock this event before reading capacity or accepting payment.
     await tx.$queryRaw`SELECT "id" FROM "ExperienceEvent" WHERE "slug" = ${slug} FOR UPDATE`;
     const event = await tx.experienceEvent.findUnique({
@@ -45,15 +45,14 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
     const desk = eventDeskForVenture(event.venture.key);
     const config = emailConfig(desk);
-    const gmail = config?.provider === "gmail" ? config : null;
     const receipt = await purchaseTickets(tx, event, input, desk, {
-      queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig(desk)),
+      queueTicketEmail: supportsTicketEmail(config?.provider), smsEnabled: Boolean(config && smsConfig(desk)),
     });
-    return { desk, gmail, receipt };
+    return { desk, config, receipt };
   }, { timeout: 30_000 });
-  if (gmail && receipt.confirmationCode) {
+  if (config?.provider === "gmail" && receipt.confirmationCode) {
     try {
-      await sendTicketEmail(receipt.confirmationCode, gmail, desk);
+      await sendTicketEmail(receipt.confirmationCode, config, desk);
     } catch {
       // The saved ticket and queued message are still available if dispatch could not start.
       console.warn("Ticket email dispatch could not finish. Check the outbound message queue.");

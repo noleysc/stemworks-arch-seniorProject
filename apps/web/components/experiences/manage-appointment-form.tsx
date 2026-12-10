@@ -58,6 +58,7 @@ export function ManageAppointmentForm({ initialCode = "" }: { initialCode?: stri
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "reschedule",
+            confirmationCode: appointment.confirmationCode,
             appointmentOn: form.get("appointmentOn"),
             startsAtLabel: form.get("startsAtLabel"),
           }),
@@ -84,7 +85,7 @@ export function ManageAppointmentForm({ initialCode = "" }: { initialCode?: stri
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "cancel" }),
+          body: JSON.stringify({ action: "cancel", confirmationCode: appointment.confirmationCode }),
         },
         "We couldn’t cancel that appointment. Please try again.",
       );

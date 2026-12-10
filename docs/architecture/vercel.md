@@ -27,6 +27,17 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 | `STRIPE_SECRET_KEY` | Stripe test mode → `sk_test_…` |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe test mode → `pk_test_…` |
 | `JADE_EVENTS_STRIPE_SECRET_KEY` | Jade Experiences' Stripe test secret, required for paid Jade tickets |
+| `MESSAGING_EMAIL_PROVIDER` | `demo` until Gmail/Resend is ready |
+| `MESSAGING_PUBLIC_URL` | Production HTTPS origin (e.g. `https://stemworks-arch-senior-project.vercel.app`) |
+| `MESSAGING_JOB_SECRET` | High-entropy secret for `/api/experiences/messaging/run` |
+| `MESSAGING_UNSUBSCRIBE_SECRET` | High-entropy secret; keep stable once links ship |
+| `CRON_SECRET` | Optional; Vercel Cron may send this as `Authorization: Bearer …` |
+| `STAFF_AUTH_REQUIRED` | `true` on Production so desks use Supabase email/password |
+| `ALLOW_DEMO_LOGIN` | `false` on Production (omit or `true` only for Preview demos) |
+| `STAFF_MEMBERSHIPS` | JSON map of staff email → `{ venture, role }` or `{ appOwner: true }` |
+| `STAFF_SESSION_SECRET` | Optional dedicated high-entropy signing key; otherwise uses the server-only Supabase service role key |
+
+`apps/web/vercel.json` schedules daily `GET /api/experiences/messaging/run` (Hobby plan limit; raise frequency on Pro). The route also accepts `CRON_SECRET` or `MESSAGING_JOB_SECRET` as the bearer token. Manual `POST` with the job secret still works anytime.
 
 After changing env vars, **Redeploy**.
 

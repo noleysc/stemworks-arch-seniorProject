@@ -1,6 +1,9 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { cookies } from "next/headers";
+import { hmac } from "@noble/hashes/hmac";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 
 import {
   DEFAULT_ROLE,
@@ -14,8 +17,10 @@ import {
   type RoleDefinition,
 } from "@/lib/auth/roles";
 import { isVentureKey, type VentureKey } from "@/lib/auth/ventures";
+import { demoLoginAllowed, membershipForEmail, sessionFromMembership } from "@/lib/auth/staff-memberships";
 
 export { ROLE_COOKIE, SESSION_COOKIE };
+export const MESSAGING_AUTH_COOKIE = "stemworks-messaging-auth";
 
 /**
  * Demo auth state.
@@ -28,12 +33,19 @@ export type DemoSessionState = {
   appOwner: boolean;
   activeVenture: VentureKey;
   role: AppRole;
+  staffEmail?: string;
 };
 
 export type DemoSession = DemoSessionState & {
   locked: boolean;
   definition: RoleDefinition;
 };
+
+export function canOperateVenture(state: DemoSessionState, venture: string) {
+  return state.signedIn && (state.appOwner || (
+    state.activeVenture === venture && (state.role === "owner" || state.role === "employee")
+  ));
+}
 
 export function anonymousSession(): DemoSessionState {
   return {
@@ -44,9 +56,42 @@ export function anonymousSession(): DemoSessionState {
   };
 }
 
+const STAFF_SESSION_MAX_AGE = 60 * 60 * 8;
+
+export function staffSessionSecret() {
+  return process.env.STAFF_SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+}
+
+function sessionSignature(secret: string, payload: string) {
+  return bytesToHex(hmac(sha256, secret, `stemworks/staff-session/v1:${payload}`));
+}
+
+function parseStaffSession(raw: string): DemoSessionState {
+  const [, signature, ...parts] = raw.split(".");
+  const secret = staffSessionSecret();
+  if (!secret || !/^[0-9a-f]{64}$/.test(signature ?? "")) return anonymousSession();
+  const payload = parts.join(".");
+  const expected = sessionSignature(secret, payload);
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    difference |= signature.charCodeAt(index) ^ expected.charCodeAt(index);
+  }
+  if (difference !== 0) return anonymousSession();
+
+  const { email, expires, activeVenture } = JSON.parse(payload);
+  if (typeof email !== "string" || typeof expires !== "number" || expires <= Date.now()) return anonymousSession();
+  const membership = membershipForEmail(email);
+  if (!membership) return anonymousSession();
+  const state = sessionFromMembership(membership);
+  if (state.appOwner && isVentureKey(activeVenture)) state.activeVenture = activeVenture;
+  return { ...state, staffEmail: email };
+}
+
 export function parseSessionCookie(raw: string | undefined): DemoSessionState {
   if (!raw) return anonymousSession();
   try {
+    if (raw.startsWith("staff.")) return parseStaffSession(raw);
+    if (!demoLoginAllowed()) return anonymousSession();
     const parsed = JSON.parse(raw) as {
       signedIn?: boolean;
       appOwner?: boolean;
@@ -87,6 +132,21 @@ export function readSessionFromCookieStore(store: {
   return parseSessionCookie(legacy);
 }
 
+export function readSessionFromRequest(request: Request): DemoSessionState {
+  const entries = request.headers.get("cookie")?.split(";").map((entry) => entry.trim()) ?? [];
+  return readSessionFromCookieStore({
+    get(name) {
+      const prefix = `${name}=`;
+      const entry = entries.find((value) => value.startsWith(prefix));
+      try {
+        return entry ? { value: decodeURIComponent(entry.slice(prefix.length)) } : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  });
+}
+
 export function getDemoSession(): DemoSession {
   const state = readSessionFromCookieStore(cookies());
   const definition = state.appOwner
@@ -100,18 +160,30 @@ export function getDemoSession(): DemoSession {
 }
 
 export function sessionCookieOptions(state: DemoSessionState) {
+  let value = JSON.stringify({
+    signedIn: state.signedIn,
+    appOwner: state.appOwner,
+    activeVenture: state.activeVenture,
+    role: state.appOwner ? "owner" : state.role,
+  });
+  if (state.staffEmail) {
+    const secret = staffSessionSecret();
+    if (!secret) throw new Error("Staff session signing is not configured.");
+    const payload = JSON.stringify({
+      email: state.staffEmail,
+      expires: Date.now() + STAFF_SESSION_MAX_AGE * 1000,
+      activeVenture: state.activeVenture,
+    });
+    value = `staff.${sessionSignature(secret, payload)}.${payload}`;
+  }
   return {
     name: SESSION_COOKIE,
-    value: JSON.stringify({
-      signedIn: state.signedIn,
-      appOwner: state.appOwner,
-      activeVenture: state.activeVenture,
-      role: state.appOwner ? "owner" : state.role,
-    }),
-    httpOnly: false,
+    value,
+    httpOnly: Boolean(state.staffEmail),
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
     path: "/",
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: state.staffEmail ? STAFF_SESSION_MAX_AGE : 60 * 60 * 24 * 30,
   };
 }
 

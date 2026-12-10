@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { PublicError } from "@/lib/experiences/errors";
 import type { EventDesk } from "@/lib/experiences/event-desks";
-import { emailConfig } from "@/lib/experiences/messaging-config";
+import { emailConfig, supportsTicketEmail } from "@/lib/experiences/messaging-config";
 import { sendTicketEmail, ticketEmail } from "@/lib/experiences/messaging-worker";
 import { nextConfirmationCode } from "@/lib/experiences/rsvp";
 import { reservedStatuses } from "@/lib/experiences/ticket-availability";
@@ -18,7 +18,7 @@ export const complimentarySchema = z.object({
 
 export async function addComplimentaryGuest(slug: string, desk: EventDesk, ventureId: string, raw: unknown) {
   const input = complimentarySchema.parse(raw);
-  const gmail = emailConfig(desk);
+  const config = emailConfig(desk);
   const registration = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT "id" FROM "ExperienceEvent" WHERE "slug" = ${slug} AND "ventureId" = ${ventureId} FOR UPDATE
@@ -47,15 +47,15 @@ export async function addComplimentaryGuest(slug: string, desk: EventDesk, ventu
     const ticket = await tx.eventRegistration.create({ data: {
       eventId: event.id, guestId: guest.id, tierId: tier.id, status: "confirmed", paymentStatus: "comped", paidAt: new Date(),
       confirmationCode, manageToken: randomBytes(24).toString("base64url"), showOnGuestWall: false,
-      messages: gmail?.provider === "gmail" ? { create: ticketEmail(confirmationCode) } : undefined,
+      messages: supportsTicketEmail(config?.provider) ? { create: ticketEmail(confirmationCode) } : undefined,
     } });
     if (count + 1 === event.capacity) {
       await tx.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
     }
     return ticket;
   });
-  if (gmail?.provider === "gmail" && registration.confirmationCode) {
-    await sendTicketEmail(registration.confirmationCode, gmail, desk).catch(() => console.warn("Ticket email dispatch could not finish."));
+  if (config?.provider === "gmail" && registration.confirmationCode) {
+    await sendTicketEmail(registration.confirmationCode, config, desk).catch(() => console.warn("Ticket email dispatch could not finish."));
   }
   return { confirmationCode: registration.confirmationCode };
 }
