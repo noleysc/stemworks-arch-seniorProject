@@ -35,7 +35,7 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 | `ALLOW_DEMO_LOGIN` | `false` on Production (omit or `true` only for Preview demos) |
 | `STAFF_MEMBERSHIPS` | JSON map of staff email → `{ venture, role }` or `{ appOwner: true }` |
 
-`apps/web/vercel.json` schedules hourly `GET /api/experiences/messaging/run`. The route also accepts `CRON_SECRET` or `MESSAGING_JOB_SECRET` as the bearer token.
+`apps/web/vercel.json` schedules daily `GET /api/experiences/messaging/run` (Hobby plan limit; raise frequency on Pro). The route also accepts `CRON_SECRET` or `MESSAGING_JOB_SECRET` as the bearer token. Manual `POST` with the job secret still works anytime.
 
 After changing env vars, **Redeploy**.
 
