@@ -11,7 +11,6 @@ import { campaignDisplayName, requireEmailConfig, smsConfig, unsubscribeToken } 
 import { sendViaGmail } from "@/lib/experiences/gmail-smtp";
 
 type Config = ReturnType<typeof requireEmailConfig>;
-type GmailConfig = Extract<Config, { provider: "gmail" }>;
 const TICKET_EMAIL = "ticket_email";
 const EVENT_STATUSES = ["open", "full"];
 const MAX_ATTEMPTS = 4;
@@ -31,7 +30,9 @@ export function registrationNotice(token: string, status: "pending" | "waitliste
   return { kind: `registration_${status}`, dedupeKey: `registration:${token}:${status}` };
 }
 
-export async function sendTicketEmail(confirmationCode: string, config: GmailConfig, desk: EventDesk = DEFAULT_EVENT_DESK) {
+/** Immediate dispatch for providers that can send without the cron worker (gmail/demo). */
+export async function sendTicketEmail(confirmationCode: string, config: Config, desk: EventDesk = DEFAULT_EVENT_DESK) {
+  if (config.provider !== "gmail" && config.provider !== "demo") return;
   const now = new Date();
   const venture = await eventVenture(desk);
   const job = await prisma.outboundMessage.findFirst({
@@ -168,7 +169,8 @@ async function render(job: OutboundMessage, config: Config, ventureId: string, n
     if (!update && cancelled) return null;
     if (!["confirmed", "attended"].includes(row.status)) return null;
     if (!row.guest.email || !row.confirmationCode || (!update && job.dedupeKey !== ticketEmail(row.confirmationCode).dedupeKey)) return null;
-    if (config.provider !== "gmail") return { defer: new Date(+now + 60_000) };
+    // Ticket ICS attaches via Gmail SMTP; demo accepts without delivery. Resend waits for live mail.
+    if (config.provider !== "gmail" && config.provider !== "demo") return { defer: new Date(+now + 60_000) };
     const when = formatEventWhen(event.startsOn, event.startsAtLabel);
     const zone = event.timeZone && event.startsAtLabel ? ` (${formatTimeZone(event.timeZone)})` : "";
     const link = `${config.origin}/e/${encodeURIComponent(event.slug)}`;
@@ -227,6 +229,16 @@ async function dispatch(job: OutboundMessage, config: Config, ventureId: string,
     where, data: { status: "sending", payloadHash: hash, attempts: { increment: 1 }, nextAttemptAt: new Date(+now + 120_000) },
   });
   if (!claim.count) return;
+  if (payload.email && config.provider === "demo") {
+    return prisma.outboundMessage.update({
+      where: { id: job.id },
+      data: {
+        status: "accepted",
+        providerId: `demo_${job.dedupeKey.slice(0, 24)}`,
+        lastError: null,
+      },
+    });
+  }
   if (payload.email && config.provider === "gmail") {
     let providerId: string;
     try {

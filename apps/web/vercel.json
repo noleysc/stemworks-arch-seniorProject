@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/experiences/messaging/run",
+      "schedule": "0 * * * *"
+    }
+  ]
+}

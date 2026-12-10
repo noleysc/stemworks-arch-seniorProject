@@ -44,14 +44,14 @@ export async function addComplimentaryGuest(slug: string, desk: EventDesk, ventu
     const ticket = await tx.eventRegistration.create({ data: {
       eventId: event.id, guestId: guest.id, tierId: tier.id, status: "confirmed", paymentStatus: "comped", paidAt: new Date(),
       confirmationCode, manageToken: randomBytes(24).toString("base64url"), showOnGuestWall: false,
-      messages: gmail?.provider === "gmail" ? { create: ticketEmail(confirmationCode) } : undefined,
+      messages: gmail ? { create: ticketEmail(confirmationCode) } : undefined,
     } });
     if (count + 1 === event.capacity) {
       await tx.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
     }
     return ticket;
   });
-  if (gmail?.provider === "gmail" && registration.confirmationCode) {
+  if (gmail && registration.confirmationCode) {
     await sendTicketEmail(registration.confirmationCode, gmail, desk).catch(() => console.warn("Ticket email dispatch could not finish."));
   }
   return { confirmationCode: registration.confirmationCode };

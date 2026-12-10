@@ -27,7 +27,7 @@ export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
 
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
   const input = rsvpInputSchema.parse(raw);
-  const { desk, gmail, receipt } = await prisma.$transaction(async (tx) => {
+  const { desk, config, receipt } = await prisma.$transaction(async (tx) => {
     // Acquire SQLite's write lock before reading capacity or accepting payment.
     await tx.$executeRaw`UPDATE "ExperienceEvent" SET "id" = "id" WHERE "slug" = ${slug}`;
     const event = await tx.experienceEvent.findUnique({
@@ -45,15 +45,14 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
     const desk = eventDeskForVenture(event.venture.key);
     const config = emailConfig(desk);
-    const gmail = config?.provider === "gmail" ? config : null;
     const receipt = await purchaseTickets(tx, event, input, desk, {
-      queueTicketEmail: Boolean(gmail), smsEnabled: Boolean(config && smsConfig(desk)),
+      queueTicketEmail: Boolean(config), smsEnabled: Boolean(config && smsConfig(desk)),
     });
-    return { desk, gmail, receipt };
+    return { desk, config, receipt };
   }, { timeout: 30_000 });
-  if (gmail && receipt.confirmationCode) {
+  if (config && receipt.confirmationCode) {
     try {
-      await sendTicketEmail(receipt.confirmationCode, gmail, desk);
+      await sendTicketEmail(receipt.confirmationCode, config, desk);
     } catch {
       // The saved ticket and queued message are still available if dispatch could not start.
       console.warn("Ticket email dispatch could not finish. Check the outbound message queue.");

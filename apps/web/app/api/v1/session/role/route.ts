@@ -4,6 +4,12 @@ import { NextResponse } from "next/server";
 
 import { getAppOwnerDefinition, getRole, homeForRole, isAppRole, listRoles, type AppRole } from "@/lib/auth/roles";
 import {
+  demoLoginAllowed,
+  membershipForEmail,
+  sessionFromMembership,
+  staffAuthRequired,
+} from "@/lib/auth/staff-memberships";
+import {
   ROLE_COOKIE,
   SESSION_COOKIE,
   homeForSession,
@@ -13,6 +19,8 @@ import {
   type DemoSessionState,
 } from "@/lib/auth/session";
 import { isVentureKey, listVentures, type VentureKey } from "@/lib/auth/ventures";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +75,9 @@ export async function GET(request: Request) {
   const state = readState(request);
   return NextResponse.json({
     ...sessionPayload(state),
+    staffAuthRequired: staffAuthRequired(),
+    demoLoginAllowed: demoLoginAllowed(),
+    supabaseConfigured: isSupabaseConfigured(),
     ventures: listVentures(),
     roles: listRoles(state.activeVenture).map((item) => ({
       key: item.key,
@@ -85,6 +96,8 @@ type Body = {
   role?: string;
   venture?: string;
   activeVenture?: string;
+  email?: string;
+  password?: string;
 };
 
 export async function POST(request: Request) {
@@ -104,7 +117,48 @@ export async function POST(request: Request) {
     return response;
   }
 
+  if (action === "login_staff") {
+    if (!isSupabaseConfigured()) {
+      return NextResponse.json({ error: "Staff sign-in is not configured yet." }, { status: 503 });
+    }
+    const email = body.email?.trim().toLowerCase() ?? "";
+    const password = body.password ?? "";
+    if (!email || !password) {
+      return NextResponse.json({ error: "Enter your email and password." }, { status: 400 });
+    }
+    const membership = membershipForEmail(email);
+    if (!membership) {
+      return NextResponse.json({ error: "That account is not on the staff list." }, { status: 403 });
+    }
+    try {
+      const supabase = createSupabaseServerClient();
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error || !data.user) {
+        return NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
+      }
+      if (!data.user.email_confirmed_at && data.user.confirmed_at == null) {
+        // Legacy projects may only set confirmed_at; allow either.
+        const confirmed = Boolean(
+          (data.user as { email_confirmed_at?: string | null; confirmed_at?: string | null }).email_confirmed_at
+            ?? (data.user as { confirmed_at?: string | null }).confirmed_at,
+        );
+        if (!confirmed) {
+          return NextResponse.json({ error: "Confirm your email before signing in." }, { status: 403 });
+        }
+      }
+    } catch {
+      return NextResponse.json({ error: "Staff sign-in is temporarily unavailable." }, { status: 503 });
+    }
+    const next = sessionFromMembership(membership);
+    const response = NextResponse.json(sessionPayload(next));
+    writeSession(response, next);
+    return response;
+  }
+
   if (action === "login_app_owner") {
+    if (!demoLoginAllowed()) {
+      return NextResponse.json({ error: "Use staff email sign-in on this deployment." }, { status: 403 });
+    }
     const venture: VentureKey = isVentureKey(body.venture ?? body.activeVenture)
       ? ((body.venture ?? body.activeVenture) as VentureKey)
       : "luminary";
@@ -141,6 +195,9 @@ export async function POST(request: Request) {
   }
 
   if (action === "login") {
+    if (!demoLoginAllowed()) {
+      return NextResponse.json({ error: "Use staff email sign-in on this deployment." }, { status: 403 });
+    }
     if (!isVentureKey(body.venture ?? body.activeVenture)) {
       return NextResponse.json({ error: "Choose a venture first." }, { status: 400 });
     }
@@ -164,7 +221,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(
-    { error: "Use action login, login_app_owner, switch_venture, or logout." },
+    { error: "Use action login, login_staff, login_app_owner, switch_venture, or logout." },
     { status: 400 },
   );
 }

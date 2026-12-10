@@ -52,7 +52,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
         where: { id: row.id },
         data: {
           status: "declined", paymentStatus: "unpaid",
-          messages: config?.provider === "gmail" && row.manageToken ? { create: registrationNotice(row.manageToken, "declined") } : undefined,
+          messages: config && row.manageToken ? { create: registrationNotice(row.manageToken, "declined") } : undefined,
         },
       });
     }
@@ -62,11 +62,11 @@ export async function reviewRegistration(registrationId: string, action: "approv
       data: {
         status: "confirmed", confirmationCode, paidAt: new Date(), amountPaidCents: row.amountDueCents,
         paymentStatus: row.amountDueCents > 0 ? "paid" : "comped",
-        messages: config?.provider === "gmail" ? { create: ticketEmail(confirmationCode) } : undefined,
+        messages: config ? { create: ticketEmail(confirmationCode) } : undefined,
       },
     });
   });
-  if (reviewed.confirmationCode && config?.provider === "gmail") {
+  if (reviewed.confirmationCode && config) {
     await sendTicketEmail(reviewed.confirmationCode, config, desk).catch(() => console.warn("Ticket email dispatch could not finish."));
   }
   return { status: reviewed.status };

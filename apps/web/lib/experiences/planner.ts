@@ -300,7 +300,7 @@ export async function cancelEvent(slug: string, desk?: EventDesk) {
     const cancelled = await tx.experienceEvent.update({
       where: { id: event.id }, data: { status: "cancelled", calendarRevision: { increment: 1 } },
     });
-    if (["open", "full"].includes(event.status) && emailConfig(desk)?.provider === "gmail") {
+    if (["open", "full"].includes(event.status) && emailConfig(desk)) {
       const guests = await tx.eventRegistration.findMany({ where: { eventId: event.id, status: "confirmed" }, select: { id: true } });
       await tx.outboundMessage.createMany({ data: guests.map(({ id }) => ({
         registrationId: id, kind: "event_update", dedupeKey: `event-update:${id}:${cancelled.calendarRevision}`,
@@ -453,7 +453,7 @@ export async function updateOwnerEvent(slug: string, raw: z.input<typeof updateO
       },
     });
 
-    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig(desk)?.provider === "gmail") {
+    if (calendarChanged && ["open", "full"].includes(updated.status) && emailConfig(desk)) {
       const recipients = await tx.eventRegistration.findMany({
         where: { eventId: event.id, status: "confirmed" }, select: { id: true },
       });

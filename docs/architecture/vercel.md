@@ -26,6 +26,16 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` |
 | `STRIPE_SECRET_KEY` | Stripe test mode → `sk_test_…` |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe test mode → `pk_test_…` |
+| `MESSAGING_EMAIL_PROVIDER` | `demo` until Gmail/Resend is ready |
+| `MESSAGING_PUBLIC_URL` | Production HTTPS origin (e.g. `https://stemworks-arch-senior-project.vercel.app`) |
+| `MESSAGING_JOB_SECRET` | High-entropy secret for `/api/experiences/messaging/run` |
+| `MESSAGING_UNSUBSCRIBE_SECRET` | High-entropy secret; keep stable once links ship |
+| `CRON_SECRET` | Optional; Vercel Cron may send this as `Authorization: Bearer …` |
+| `STAFF_AUTH_REQUIRED` | `true` on Production so desks use Supabase email/password |
+| `ALLOW_DEMO_LOGIN` | `false` on Production (omit or `true` only for Preview demos) |
+| `STAFF_MEMBERSHIPS` | JSON map of staff email → `{ venture, role }` or `{ appOwner: true }` |
+
+`apps/web/vercel.json` schedules hourly `GET /api/experiences/messaging/run`. The route also accepts `CRON_SECRET` or `MESSAGING_JOB_SECRET` as the bearer token.
 
 After changing env vars, **Redeploy**.
 
