@@ -49,9 +49,12 @@ Pampered Soul business rules use `PublicError` from `apps/web/lib/experiences/er
 | [docs/architecture/dashboard.md](docs/architecture/dashboard.md) | Founder board zones |
 | [docs/architecture/security.md](docs/architecture/security.md) | Auth, RLS, secrets |
 | [docs/architecture/supabase.md](docs/architecture/supabase.md) | Hosted Postgres wiring |
+| [docs/architecture/vercel.md](docs/architecture/vercel.md) | Vercel Root Directory, env vars, deploy |
 | [docs/team/TODO.md](docs/team/TODO.md) | Nolan, Esmir, Ryan, Henry tasks |
 
 ## Run the desks
+
+Postgres is required (local Docker or Supabase). Copy `apps/web/.env.example` → `apps/web/.env` and set `DATABASE_URL` / `DIRECT_URL`.
 
 ```bash
 cd apps/web
@@ -95,7 +98,7 @@ Open **http://localhost:43123**
 
 ## Supabase
 
-Cloud project: [kcskzamqbpzxlfpqisib](https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib). Wiring notes: [docs/architecture/supabase.md](docs/architecture/supabase.md). Prisma expects Postgres via `DATABASE_URL` and `DIRECT_URL` (see `apps/web/.env.example`). On Vercel also set Supabase API keys and Stripe test keys; check `GET /api/v1/runtime/health`.
+Cloud project: [kcskzamqbpzxlfpqisib](https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib). Wiring notes: [docs/architecture/supabase.md](docs/architecture/supabase.md). Hosted deploy: [docs/architecture/vercel.md](docs/architecture/vercel.md).
 
 Candle Atelier, Jade Experiences series, Jade Haven pipeline, Postgres RLS, and live Craftybase / Marriott adapters are later slices. Stemworks does not replace the hotel property management system.
 

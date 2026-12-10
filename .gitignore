@@ -6,3 +6,6 @@
 
 # Supabase CLI link state
 supabase/.temp
+
+# Vercel CLI link state
+.vercel

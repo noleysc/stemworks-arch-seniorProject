@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 43123",
-    "build": "next build",
+    "build": "node ./scripts/vercel-build.mjs",
     "start": "next start -H 0.0.0.0 -p 43123",
     "lint": "next lint",
     "db:push": "prisma db push",
