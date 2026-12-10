@@ -19,8 +19,8 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 
 | Key | Source |
 | --- | --- |
-| `DATABASE_URL` | Supabase Connect → Transaction pooler (`:6543`) + `?pgbouncer=true` |
-| `DIRECT_URL` | Supabase Connect → Session pooler (`:5432`) or direct |
+| `DATABASE_URL` | Supabase Connect → Transaction pooler (`:6543`) + `?pgbouncer=true`. Username must be `postgres.<project-ref>` (not bare `postgres`). |
+| `DIRECT_URL` | Supabase Connect → Session pooler (`:5432`) or direct. Same `postgres.<project-ref>` username on the pooler host. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings → API → `anon` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` |
