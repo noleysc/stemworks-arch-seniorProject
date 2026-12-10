@@ -1,12 +1,17 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { RsvpForm } from "@/components/experiences/rsvp-form";
+import Image from "next/image";
+import Markdown from "react-markdown";
 import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-theme";
-import { formatEventWhen } from "@/lib/dates";
-import type { SpaAppearance } from "@/lib/experiences/appearance-theme";
+import { formatEventWhen, formatTimeZone } from "@/lib/dates";
+import { isSurfaceStyle, type SpaAppearance } from "@/lib/experiences/appearance-theme";
 import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog";
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
+import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { saleStatus } from "@/lib/experiences/ticket-availability";
+import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 
 type GuestInviteViewProps = {
   event: ExperienceEventRecord;
@@ -14,20 +19,28 @@ type GuestInviteViewProps = {
   appearance: SpaAppearance;
   /** Owner draft preview disables checkout and shows a banner. */
   preview?: boolean;
+  referralSource?: string;
+  unlockCode?: string;
+  showUnlock?: boolean;
+  invalidUnlock?: boolean;
 };
 
 /** Shared Partiful-style guest invite surface used by `/e/{slug}` and owner preview. */
-export function GuestInviteView({ event, wall, appearance, preview = false }: GuestInviteViewProps) {
+export function GuestInviteView({
+  event, wall, appearance, preview = false, referralSource, unlockCode, showUnlock, invalidUnlock,
+}: GuestInviteViewProps) {
   const priceSummary = ticketPriceSummary(
-    event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : [event.ticketPriceCents],
+    event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : showUnlock ? [] : [event.ticketPriceCents],
   );
   const treatments = event.itinerary.filter((item) => item.serviceKey);
   const checkoutEnabled = !preview && (event.status === "open" || event.status === "full");
   const hostName = event.hostDisplayName || appearance.brandName;
+  const theme = event.pageTheme && isSurfaceStyle(event.pageTheme)
+    ? { ...appearance, inviteSurface: event.pageTheme } : appearance;
 
   return (
     <SpaGuestTheme
-      appearance={appearance}
+      appearance={theme}
       surface="invite"
       className={
         preview
@@ -58,6 +71,9 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
           ) : null}
 
           <div className="space-y-4">
+            {event.coverImageUrl ? (
+              <Image src={event.coverImageUrl} alt="" width={800} height={480} unoptimized className="max-h-96 w-full rounded-3xl object-cover" />
+            ) : null}
             <SpaBrandMark appearance={appearance} label={`Hosted by ${hostName}`} />
             <h1
               className="max-w-xl text-5xl leading-[0.95] sm:text-7xl"
@@ -65,17 +81,19 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
             >
               {event.title}
             </h1>
-            <p className="max-w-lg text-base leading-7" style={{ color: "var(--ps-muted)" }}>
-              {event.summary}
-            </p>
+            <div className="max-w-lg space-y-3 break-words text-base leading-7 [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6" style={{ color: "var(--ps-muted)" }}>
+              <Markdown skipHtml disallowedElements={["img"]}>{event.summary}</Markdown>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-3 text-sm" style={{ color: "var(--ps-fg)" }}>
-            <Meta>{formatEventWhen(event.startsOn, event.startsAtLabel)}</Meta>
-            <Meta>{event.location}</Meta>
             <Meta>
-              {event.goingCount} going · {priceSummary}
+              {formatEventWhen(event.startsOn, event.startsAtLabel)}
+              {event.endsAtLabel ? ` – ${event.endsOn === event.startsOn ? event.endsAtLabel : formatEventWhen(event.endsOn, event.endsAtLabel)}` : ""}
+              {event.startsAtLabel && event.timeZone ? ` (${formatTimeZone(event.timeZone)})` : ""}
             </Meta>
+            <Meta>{event.location}</Meta>
+              <Meta>{event.goingCount} going{event.tiers.length || !showUnlock ? ` · ${priceSummary}` : ""}</Meta>
           </div>
 
           {treatments.length > 0 ? (
@@ -161,7 +179,7 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
                 </h2>
               </div>
               <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
-                {event.ticketCount} {event.ticketCount === 1 ? "ticket" : "tickets"} claimed
+                {event.goingCount} {event.goingCount === 1 ? "person" : "people"} going
               </p>
             </div>
             {wall.length === 0 ? (
@@ -176,8 +194,13 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
                       {guest.wallName}
                     </p>
                     <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
-                      {guest.guestNote || `${guest.ticketQuantity} ticket${guest.ticketQuantity > 1 ? "s" : ""}`}
+                      {guest.ticketQuantity} {guest.ticketQuantity === 1 ? "guest" : "guests"}
                     </p>
+                    {guest.guestNote ? (
+                      <p className="text-sm" style={{ color: "var(--ps-muted)" }}>
+                        {guest.guestNote}
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -205,8 +228,25 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
           ) : null}
         </section>
 
-        {checkoutEnabled ? (
+        <div className="space-y-4">
+          {checkoutEnabled && showUnlock ? (
+            <form method="get" className="space-y-2 rounded-2xl bg-white p-4 text-sm text-slate-950">
+              {referralSource && referralSource !== "direct" ? <input type="hidden" name="utm_source" value={referralSource} /> : null}
+              <label className="flex flex-wrap items-center gap-2">
+                Ticket access code
+                <input name="unlock" maxLength={32} required className="rounded border px-2 py-1" />
+              </label>
+              <button className="underline">Unlock tickets</button>
+              {invalidUnlock ? <p role="alert" className="text-red-700">That code didn’t unlock a ticket.</p> : null}
+            </form>
+          ) : null}
+          {checkoutEnabled && event.tiers.some((tier) => tier.isActive) ? (
           <RsvpForm
+            unlockCode={unlockCode}
+            referralSource={referralSource}
+            questions={event.registrationQuestions}
+            smsRemindersEnabled={Boolean(emailConfig(event.desk) && smsConfig(event.desk))}
+            eventRemaining={Math.max(0, event.capacity - event.ticketCount)}
             slug={event.slug}
             disclosureText={event.disclosureText}
             vendors={event.vendors.map((vendor) => ({
@@ -214,12 +254,15 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
               displayName: vendor.displayName,
               roleLabel: vendor.roleLabel,
             }))}
-            tiers={event.tiers.map((tier) => ({
+            tiers={event.tiers.filter((tier) => tier.isActive).map((tier) => ({
               key: tier.key,
               label: tier.label,
               description: tier.description,
               priceCents: tier.priceCents,
-              remaining: tier.remaining,
+              remaining: Math.min(tier.remaining, Math.max(0, event.capacity - event.ticketCount)),
+              saleStatus: saleStatus(tier, event.timeZone ?? EVENT_TIME_ZONE),
+              waitlist: event.waitlistEnabled,
+              requiresApproval: tier.requiresApproval,
             }))}
           />
         ) : (
@@ -253,7 +296,8 @@ export function GuestInviteView({ event, wall, appearance, preview = false }: Gu
               ))}
             </ul>
           </aside>
-        )}
+         )}
+        </div>
       </div>
     </SpaGuestTheme>
   );

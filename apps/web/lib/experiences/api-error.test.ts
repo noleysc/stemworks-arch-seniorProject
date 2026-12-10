@@ -10,8 +10,10 @@ import { POST as unpublish } from "@/app/api/experiences/events/[slug]/unpublish
 import { POST as cancel } from "@/app/api/experiences/events/[slug]/cancel/route";
 import { prisma } from "@/lib/db";
 
+const owner = `stemworks_session=${encodeURIComponent(JSON.stringify({ signedIn: true, activeVenture: "pampered_soul", role: "owner" }))}`;
+
 function request(body: unknown) {
-  return new Request("http://localhost/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return new Request("http://localhost/test", { method: "POST", headers: { "Content-Type": "application/json", cookie: owner }, body: JSON.stringify(body) });
 }
 
 test("checkout API gives field-specific card validation before purchase", async () => {
@@ -40,7 +42,7 @@ test("unexpected query failures produce a safe response and server-only diagnost
   const originalQuery = prisma.experienceEvent.findMany;
   prisma.experienceEvent.findMany = () => { throw Object.assign(new Error("SELECT GuestProfile secret"), { code: "P9999" }); };
   try {
-    const response = await listEvents();
+    const response = await listEvents(new Request("http://localhost/events", { headers: { cookie: owner } }));
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), { publicError: true, error: "We couldn’t load your events. Please try again." });
     assert.equal(log.mock.calls.length, 1);

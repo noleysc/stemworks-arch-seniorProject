@@ -2,6 +2,13 @@
 
 "use client";
 
+import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
+import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
+import { EventPageSettings } from "@/components/experiences/event-page-settings";
+import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, eventApi, type EventDesk } from "@/lib/experiences/event-desks";
+import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
+
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
 
@@ -27,7 +34,7 @@ type DraftItem = {
   menuPriceCents?: number | null;
 };
 
-type DraftTier = {
+type DraftTier = TicketControlsValue & {
   localId: string;
   label: string;
   description: string;
@@ -47,8 +54,9 @@ function nid(prefix: string) {
   return `${prefix}-${seq}`;
 }
 
-export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHostName?: string }) {
+export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME, desk = DEFAULT_EVENT_DESK }: { defaultHostName?: string; desk?: EventDesk }) {
   const router = useRouter();
+  const config = EVENT_DESKS[desk];
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [customTitle, setCustomTitle] = useState("");
@@ -58,12 +66,16 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
     {
       localId: nid("tier"),
       label: "General admission",
-      description: "Evening access",
-      price: "65",
+      description: config.spa ? "Evening access" : "",
+      price: config.spa ? "65" : "0",
       quantityAvailable: "40",
     },
   ]);
   const [vendors, setVendors] = useState<DraftVendor[]>([]);
+  const [registrationQuestions, setRegistrationQuestions] = useState<RegistrationQuestion[]>([]);
+  const [guestPage, setGuestPage] = useState({
+    timeZone: EVENT_TIME_ZONE, coverImageUrl: "", eventVisibility: "unlisted", confirmationMessage: "", pageTheme: "", publicSlug: "",
+  });
 
   const selectedKeys = useMemo(
     () => itinerary.map((item) => item.serviceKey).filter((key): key is string => Boolean(key)),
@@ -112,7 +124,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
     setPending(true);
     setError(null);
     try {
-      const payload = await requestJson<{ event: { slug: string } }>("/api/experiences/events", {
+      const payload = await requestJson<{ event: { slug: string } }>(eventApi("events", desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -121,8 +133,13 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           location: form.get("location"),
           startsOn: form.get("startsOn"),
           startsAtLabel: form.get("startsAtLabel"),
+          endsOn: form.get("endsOn"),
+          endTime: form.get("endTime"),
           capacity: form.get("capacity"),
           hostDisplayName: form.get("hostDisplayName"),
+          registrationQuestions,
+          ...guestPage,
+          waitlistEnabled: form.get("waitlistEnabled") === "on",
           publish: form.get("publish") === "on",
           itinerary: itinerary.map((item) => ({
             serviceKey: item.serviceKey ?? "",
@@ -137,6 +154,10 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             description: tier.description,
             price: tier.price,
             quantityAvailable: tier.quantityAvailable,
+            salesStart: tier.salesStart ?? undefined,
+            salesEnd: tier.salesEnd ?? undefined,
+            requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode ?? undefined,
           })),
           vendors: vendors
             .filter((vendor) => vendor.displayName.trim())
@@ -146,7 +167,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
             })),
         }),
       }, "We couldn’t save your event. Please try again.");
-      router.push(`/thepamperedsoul/${payload.event.slug}`);
+      router.push(`${config.base}/${payload.event.slug}`);
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t save your event. Please try again."));
@@ -174,14 +195,20 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
               placeholder="A ticketed evening at The Pampered Soul."
             />
           </Field>
+          <p className="text-xs text-slate-600">Use Markdown for links, bold text, and lists.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Date" htmlFor="startsOn">
               <Input id="startsOn" name="startsOn" type="date" required />
             </Field>
             <TimePicker id="startsAtLabel" name="startsAtLabel" disabled={pending} />
+            <p className="text-sm text-slate-600">Event times use {guestPage.timeZone}.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="End date (optional)" htmlFor="endsOn"><Input id="endsOn" name="endsOn" type="date" /></Field>
+            <Field label="End time (optional)" htmlFor="endTime"><Input id="endTime" name="endTime" type="time" /></Field>
           </div>
           <Field label="Location" htmlFor="location">
-            <Input id="location" name="location" required defaultValue={DEFAULT_EVENT_LOCATION} />
+            <Input id="location" name="location" required defaultValue={config.spa ? DEFAULT_EVENT_LOCATION : ""} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Capacity" htmlFor="capacity">
@@ -243,6 +270,9 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
                   }
                   placeholder="Total Tickets Available"
                 />
+                <TicketControls ticket={tier} onChange={(patch) => setTiers((current) =>
+                  current.map((row) => row.localId === tier.localId ? { ...row, ...patch } : row),
+                )} />
                 {tiers.length > 1 ? (
                   <button
                     type="button"
@@ -267,6 +297,7 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           >
             Add ticket type
           </Button>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="waitlistEnabled" /> Enable a waitlist</label>
         </section>
 
         <section className="space-y-4 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
@@ -385,10 +416,12 @@ export function PlannerForm({ defaultHostName = DEFAULT_HOST_NAME }: { defaultHo
           </div>
         </section>
 
-        <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
+        <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={pending} />
+        <EventPageSettings value={guestPage} onChange={setGuestPage} disabled={pending} />
+        {config.spa ? <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
           <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={pending} />
-        </section>
+        </section> : null}
 
         <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
           <label className="flex items-center gap-2 text-sm">

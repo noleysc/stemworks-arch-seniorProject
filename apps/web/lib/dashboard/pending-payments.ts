@@ -31,7 +31,7 @@ export type PendingPaymentSummary = {
 };
 
 export function isAwaitingPayment(row: PaymentRegistrationRow): boolean {
-  if (row.status === "cancelled") return false;
+  if (["cancelled", "declined", "pending", "waitlisted", "approving", "declining"].includes(row.status)) return false;
   if (SETTLED_PAYMENT_STATUSES.has(row.paymentStatus)) return false;
   return row.amountDueCents > row.amountPaidCents;
 }

@@ -44,6 +44,7 @@ Pampered Soul business rules use `PublicError` from `apps/web/lib/experiences/er
 | [docs/team/pampered-soul-deadline-prep.md](docs/team/pampered-soul-deadline-prep.md) | Nov 30 / Dec 1 deadline prep pack |
 | [docs/architecture/invite-page.md](docs/architecture/invite-page.md) | Owner planner vs guest invite |
 | [docs/architecture/experiences-crm.md](docs/architecture/experiences-crm.md) | Consent + CRM rules |
+| [docs/architecture/pampered-soul-messaging.md](docs/architecture/pampered-soul-messaging.md) | Event reminders, vendor campaigns, and provider setup |
 | [docs/architecture/modules.md](docs/architecture/modules.md) | Aggregates and ports |
 | [docs/architecture/dashboard.md](docs/architecture/dashboard.md) | Founder board zones |
 | [docs/architecture/security.md](docs/architecture/security.md) | Auth, RLS, secrets |

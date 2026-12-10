@@ -6,6 +6,7 @@ import { errorResponse } from "@/lib/experiences/api-error";
 import { PublicError } from "@/lib/experiences/errors";
 
 import { listCalendarItems, monthBounds } from "@/lib/experiences/calendar";
+import { requireEventDesk } from "@/lib/experiences/event-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,8 @@ export async function GET(request: Request) {
       throw new PublicError("Choose a valid calendar month and year.");
     }
     const { from, to } = monthBounds(year, month);
-    const items = await listCalendarItems(from, to);
+    const { desk } = await requireEventDesk(request, false);
+    const items = await listCalendarItems(from, to, desk);
     return NextResponse.json({ year, month, from, to, items });
   } catch (error) {
     return errorResponse(error, "We couldn’t load the calendar. Please try again.");

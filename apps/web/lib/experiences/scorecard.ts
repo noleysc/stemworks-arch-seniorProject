@@ -2,6 +2,10 @@
 
 import { prisma } from "@/lib/db";
 import { getPrimaryEvent } from "@/lib/experiences/events";
+import { occupiedStatuses } from "@/lib/experiences/ticket-availability";
+import { eventVenture } from "@/lib/experiences/event-scope";
+import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
+import { soldTicketsByTier, ticketRevenueByTier } from "@/lib/experiences/ticket-mix";
 
 export type EventScorecard = {
   eventId: string;
@@ -19,17 +23,20 @@ export type EventScorecard = {
   followUpQueued: number;
   followUpSent: number;
   consentAudits: number;
+  sources: { source: string; views: number; registrations: number }[];
+  feedback: { rating: number; text: string | null }[];
   tiers: { key: string; label: string; sold: number; remaining: number; revenueCents: number }[];
 };
 
-export async function eventScorecard(slug?: string): Promise<EventScorecard | null> {
-  const fallback = slug ? null : await getPrimaryEvent();
+export async function eventScorecard(slug?: string, desk: EventDesk = DEFAULT_EVENT_DESK): Promise<EventScorecard | null> {
+  const fallback = slug ? null : await getPrimaryEvent(desk);
   const lookup = slug ?? fallback?.slug;
   if (!lookup) return null;
 
   const event = await prisma.experienceEvent.findUnique({
-    where: { slug: lookup },
+    where: { slug: lookup, ventureId: (await eventVenture(desk)).id },
     include: {
+      traffic: true,
       vendors: { orderBy: { sortOrder: "asc" } },
       tiers: { orderBy: { sortOrder: "asc" } },
       registrations: {
@@ -39,10 +46,10 @@ export async function eventScorecard(slug?: string): Promise<EventScorecard | nu
   });
   if (!event) return null;
 
-  const active = event.registrations.filter((reg) => reg.status !== "cancelled");
+  const active = event.registrations.filter((reg) => occupiedStatuses.includes(reg.status));
   const attended = active.filter((reg) => reg.status === "attended");
   const ticketsSold = active.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const ticketRevenueCents = active.reduce((sum, reg) => sum + reg.amountPaidCents, 0);
+  const ticketRevenueCents = event.registrations.reduce((sum, reg) => sum + reg.amountPaidCents - reg.refundedCents, 0);
   const general = event.tiers[0];
   const remainingSeats = Math.max(0, event.capacity - ticketsSold);
   const potentialTicketCents =
@@ -65,21 +72,36 @@ export async function eventScorecard(slug?: string): Promise<EventScorecard | nu
   });
 
   const consentAudits = await prisma.consentAudit.count({
-    where: { businessKey: { in: event.vendors.map((vendor) => vendor.businessKey) } },
+    where: { guest: { eventDesk: desk }, businessKey: { in: event.vendors.map((vendor) => vendor.businessKey) } },
   });
 
+  const soldByTier = soldTicketsByTier(active);
+  const revenue = new Map<string, number>();
+  for (const row of event.registrations) {
+    for (const { tierId, amount } of ticketRevenueByTier(row)) revenue.set(tierId, (revenue.get(tierId) ?? 0) + amount);
+  }
   const tiers = event.tiers.map((tier) => {
-    const soldRows = active.filter((reg) => reg.tierId === tier.id);
-    const sold = soldRows.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-    const revenueCents = soldRows.reduce((sum, reg) => sum + reg.amountPaidCents, 0);
+    const sold = soldByTier.get(tier.id) ?? 0;
     return {
       key: tier.key,
       label: tier.label,
       sold,
       remaining: Math.max(0, tier.quantityAvailable - sold),
-      revenueCents,
+      revenueCents: revenue.get(tier.id) ?? 0,
     };
   });
+  const sources = new Map<string, { source: string; views: number; registrations: number }>();
+  for (const visit of event.traffic) {
+    const row = sources.get(visit.source) ?? { source: visit.source, views: 0, registrations: 0 };
+    row.views += visit.views;
+    sources.set(visit.source, row);
+  }
+  for (const registration of active) {
+    const source = registration.referralSource ?? "direct";
+    const row = sources.get(source) ?? { source, views: 0, registrations: 0 };
+    row.registrations += 1;
+    sources.set(source, row);
+  }
 
   return {
     eventId: event.id,
@@ -97,6 +119,8 @@ export async function eventScorecard(slug?: string): Promise<EventScorecard | nu
     followUpQueued: crm.filter((row) => row.followUpStatus === "queued").length,
     followUpSent: crm.filter((row) => row.followUpStatus === "sent" || row.followUpStatus === "replied").length,
     consentAudits,
+    sources: Array.from(sources.values()).sort((a, b) => b.views - a.views || a.source.localeCompare(b.source)),
+    feedback: event.registrations.flatMap((row) => row.feedbackRating === null ? [] : [{ rating: row.feedbackRating, text: row.feedbackText }]),
     tiers,
   };
 }

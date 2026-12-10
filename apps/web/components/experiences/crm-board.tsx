@@ -7,16 +7,19 @@ import { useState } from "react";
 
 import { FOLLOW_UP_STATUSES } from "@/lib/experiences/catalog";
 import type { CrmContactRecord } from "@/lib/experiences/crm";
+import { eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 
 export function CrmBoard({
   contacts,
   businesses,
   businessFilter,
+  desk,
 }: {
   contacts: CrmContactRecord[];
   businesses: { key: string; name: string }[];
   businessFilter: string;
+  desk: EventDesk;
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -30,7 +33,7 @@ export function CrmBoard({
     setPendingId(id);
     setError(null);
     try {
-      await requestJson(`/api/experiences/crm/${id}`, {
+      await requestJson(eventApi(`crm/${id}`, desk), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ followUpStatus }),
@@ -46,7 +49,7 @@ export function CrmBoard({
   async function revoke() {
     setError(null);
     try {
-      await requestJson("/api/experiences/consent/revoke", {
+      await requestJson(eventApi("consent/revoke", desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ guestEmail: revokeEmail, businessKey: revokeBusiness }),

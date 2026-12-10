@@ -317,7 +317,8 @@ model OrderLineItem {
 /// Experiences + CRM (PRD pilot). Private CRM and per-vendor consent live here.
 model GuestProfile {
   id           String   @id @default(cuid())
-  email        String   @unique
+  email        String
+  eventDesk    String   @default("pampered_soul")
   fullName     String
   phone        String?
   /// Client preferences staff reuse across visits (pressure, focus areas, scent).
@@ -332,6 +333,7 @@ model GuestProfile {
   crmContacts  BusinessCrmContact[]
   audits       ConsentAudit[]
   appointments ServiceAppointment[]
+  @@unique([eventDesk, email])
 }
 
 /// Individual spa/service booking (not a ticketed invite).
@@ -394,26 +396,42 @@ model ExperienceEvent {
   ventureId        String
   venture          Venture  @relation(fields: [ventureId], references: [id])
   slug             String   @unique
+  publicSlug       String?  @unique
   title            String
   summary          String
   location         String
   startsOn         String
   endsOn           String?
   startsAtLabel    String?
+  startsAt         DateTime?
+  endsAt           DateTime?
+  endsAtLabel      String?
+  calendarRevision Int @default(0)
+  timeZone         String?
   capacity         Int
   ticketPriceCents Int      @default(0)
   status           String   @default("draft")
   disclosureText   String
   hostDisplayName  String   @default("Jade Experiences")
   coverTone        String   @default("slate")
+  registrationQuestions String?
+  waitlistEnabled  Boolean @default(false)
+  promoCodes       String?
+  coverImageUrl    String?
+  pageTheme        String?
+  eventVisibility  String @default("unlisted")
+  confirmationMessage String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   vendors          EventVendor[]
   tiers            TicketTier[]
   itineraryItems   EventItineraryItem[]
   registrations    EventRegistration[]
+  mail              EventMail[]
+  traffic           EventTraffic[]
 
   @@index([ventureId, startsOn])
+  @@index([startsAt])
 }
 
 model EventItineraryItem {
@@ -447,6 +465,10 @@ model TicketTier {
   quantityAvailable Int
   sortOrder        Int             @default(0)
   isActive         Boolean         @default(true)
+  salesStart       String?
+  salesEnd         String?
+  requiresApproval Boolean         @default(false)
+  unlockCode       String?
   registrations    EventRegistration[]
 
   @@unique([eventId, key])
@@ -477,9 +499,11 @@ model EventRegistration {
   status           String          @default("registered")
   partySize        Int             @default(1)
   ticketQuantity   Int             @default(1)
+  ticketMix        String?
   amountPaidCents  Int             @default(0)
   amountDueCents   Int             @default(0)
   confirmationCode String?
+  manageToken      String?         @unique
   paymentRef       String?
   paymentStatus    String          @default("unpaid")
   paymentBrand     String?
@@ -493,10 +517,42 @@ model EventRegistration {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   consents         VendorConsent[]
+  smsReminderPhone String?
+  smsReminderConsentAt DateTime?
+  smsReminderDisclosure String?
+  registrationAnswers String?
+  promoCode        String?
+  refundedCents    Int             @default(0)
+  refunds          EventRefund[]
+  feedbackRating   Int?
+  feedbackText     String?
+  referralSource   String?
+  messages         OutboundMessage[]
 
   @@unique([eventId, guestId])
   @@unique([confirmationCode])
   @@index([eventId, status])
+}
+
+model EventRefund {
+  id             String            @id
+  registrationId String
+  registration   EventRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  paymentRef     String
+  amountCents    Int
+  completedAt    DateTime?
+
+  @@index([registrationId, completedAt])
+}
+
+model EventTraffic {
+  eventId   String
+  event     ExperienceEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  source    String
+  day       String
+  views     Int @default(0)
+
+  @@id([eventId, day, source])
 }
 
 model VendorConsent {
@@ -553,4 +609,62 @@ model ConsentAudit {
 
   @@index([guestId, createdAt])
   @@index([businessKey, createdAt])
+}
+
+model MarketingCampaign {
+  id          String   @id
+  ventureId   String
+  businessKey String
+  senderName  String
+  replyTo     String
+  gmailFrom   String?
+  mailingAddress String
+  subject     String
+  body        String
+  createdAt   DateTime @default(now())
+  messages    OutboundMessage[]
+
+  @@index([ventureId, businessKey, createdAt])
+}
+
+model EventMail {
+  id          String           @id
+  eventId     String
+  event       ExperienceEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind        String
+  subject     String
+  body        String
+  sendAt      DateTime
+  audience    String?
+  tierId      String?
+  createdAt   DateTime         @default(now())
+  messages    OutboundMessage[]
+
+  @@index([eventId, createdAt])
+}
+
+model OutboundMessage {
+  id             String             @id @default(cuid())
+  dedupeKey      String             @unique
+  kind           String
+  registrationId String?
+  registration   EventRegistration? @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  campaignId     String?
+  campaign       MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  eventMailId    String?
+  eventMail      EventMail?         @relation(fields: [eventMailId], references: [id], onDelete: Cascade)
+  recipientEmail String?
+  contactId      String?
+  status         String             @default("queued")
+  attempts       Int                @default(0)
+  nextAttemptAt  DateTime           @default(now())
+  payloadHash    String?
+  providerId     String?
+  lastError      String?
+  createdAt      DateTime           @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([registrationId, kind])
+  @@index([campaignId])
+  @@index([eventMailId])
 }
