@@ -2,15 +2,17 @@
 
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/experiences/api-error";
+import { requireEventDesk } from "@/lib/experiences/event-scope";
 
 import { getEventBySlug, listExperienceEvents } from "@/lib/experiences/events";
-import { createOwnerEvent, ownerEventSchema } from "@/lib/experiences/planner";
+import { createOwnerEvent } from "@/lib/experiences/planner";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const events = await listExperienceEvents();
+    const { desk } = await requireEventDesk(request, false);
+    const events = await listExperienceEvents(desk);
     return NextResponse.json({ events });
   } catch (error) {
     return errorResponse(error, "We couldn’t load your events. Please try again.");
@@ -19,10 +21,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const { desk } = await requireEventDesk(request);
     const body = await request.json();
-    const parsed = ownerEventSchema.parse(body);
-    const created = await createOwnerEvent(parsed);
-    const event = await getEventBySlug(created.slug);
+    const created = await createOwnerEvent(body, desk);
+    const event = await getEventBySlug(created.slug, desk);
     return NextResponse.json({ event }, { status: 201 });
   } catch (error) {
     return errorResponse(error, "We couldn’t save your event. Please try again.");

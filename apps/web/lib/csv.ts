@@ -25,6 +25,12 @@ export type MappedBooking = {
 
 export type ImportIssue = { row: number; message: string };
 
+export function csvEscape(value: string | number | null | undefined) {
+  const text = value == null ? "" : String(value);
+  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
 const HEADER_ALIASES: Record<string, string> = {
   confirmation_code: "confirmation",
   confirmation_number: "confirmation",

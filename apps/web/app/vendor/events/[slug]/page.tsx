@@ -7,6 +7,7 @@ import { getDemoSession } from "@/lib/auth/session";
 import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { vendorGuestView } from "@/lib/experiences/crm";
 import { getEventBySlug } from "@/lib/experiences/events";
+import { requireVendorBusiness } from "@/lib/experiences/messaging-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +16,17 @@ export default async function VendorEventPage({
   searchParams,
 }: {
   params: { slug: string };
-  searchParams: { business?: string };
+  searchParams: { business?: string; desk?: string };
 }) {
-  const { role } = getDemoSession();
+  const { role, activeVenture, appOwner } = getDemoSession();
   if (role !== "vendor" && role !== "owner") {
     redirect("/vendor");
   }
 
   const businessKey = searchParams.business || "jade_haven";
-  const event = await getEventBySlug(params.slug);
+  const desk = searchParams.desk === "jade" ? "jade" : "pampered_soul";
+  if (!appOwner && activeVenture !== (desk === "jade" ? "diaz_ventures" : "pampered_soul")) redirect("/vendor");
+  const event = await getEventBySlug(params.slug, desk);
   if (!event) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-white p-6">
@@ -38,7 +41,8 @@ export default async function VendorEventPage({
   let guests: Awaited<ReturnType<typeof vendorGuestView>> = [];
   let loadError: string | null = null;
   try {
-    guests = await vendorGuestView(event.id, businessKey);
+    const access = await requireVendorBusiness(businessKey, desk);
+    guests = await vendorGuestView(event.id, access.businessKey, access);
   } catch (error) {
     loadError = error instanceof Error ? error.message : "Could not load the guest list.";
   }
@@ -54,7 +58,7 @@ export default async function VendorEventPage({
         </p>
         <h1 className="mt-1 font-display text-4xl text-stone-950">{event.title}</h1>
         <p className="mt-2 text-sm text-stone-600">
-          Operational presence for every guest. Email and phone only when they opted into your marketing.
+          See who is attending. Email is shown only for guests who opted into your marketing.
         </p>
       </div>
 

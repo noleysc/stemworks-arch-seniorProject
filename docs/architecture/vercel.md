@@ -25,6 +25,7 @@ Set these for **Production** and **Preview** (see `apps/web/.env.example`):
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` |
 | `STRIPE_SECRET_KEY` | Stripe test mode → `sk_test_…` |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe test mode → `pk_test_…` |
+| `JADE_EVENTS_STRIPE_SECRET_KEY` | Jade Experiences' Stripe test secret, required for paid Jade tickets |
 
 After changing env vars, **Redeploy**.
 

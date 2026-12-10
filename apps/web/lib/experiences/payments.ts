@@ -7,7 +7,6 @@ import { PublicError } from "@/lib/experiences/errors";
 import {
   getStripePublishableKey,
   getStripeSecretKey,
-  isStripeConfigured,
   requireStripeForHostedCharges,
 } from "@/lib/runtime-env";
 
@@ -30,8 +29,8 @@ export type ChargeResult = {
   paidAt: Date;
 };
 
-export function paymentMode(): "stripe" | "demo" {
-  return isStripeConfigured() ? "stripe" : "demo";
+export function paymentMode(stripeKey = getStripeSecretKey()): "stripe" | "demo" {
+  return stripeKey ? "stripe" : "demo";
 }
 
 /** Charge for tickets or spa services. Never persists the full card number. $0 needs no card. */
@@ -42,6 +41,8 @@ export async function chargeTicketPayment(input: {
   fullName: string;
   description: string;
   card?: CardPaymentInput | null;
+  authorizeOnly?: boolean;
+  stripeKey?: string;
 }): Promise<ChargeResult> {
   if (input.amountCents < 0) {
     throw new PublicError("The amount is invalid. Contact the spa for help.");
@@ -55,7 +56,7 @@ export async function chargeTicketPayment(input: {
       brand: "complimentary",
       last4: "",
       amountCents: 0,
-      mode: paymentMode(),
+      mode: paymentMode(input.stripeKey),
       paidAt: new Date(),
     };
   }
@@ -72,7 +73,11 @@ export async function chargeTicketPayment(input: {
   const brand = detectBrand(number);
   const last4 = number.slice(-4);
 
-  if (paymentMode() === "stripe") {
+  const stripeKey = input.stripeKey ?? getStripeSecretKey();
+  if (requireStripeForHostedCharges() && (!stripeKey || !getStripePublishableKey())) {
+    throw new PublicError("Card payments are not configured for this checkout. Contact the organizer for help.");
+  }
+  if (stripeKey) {
     return chargeWithStripe({
       amountCents: input.amountCents,
       email: input.email,
@@ -83,13 +88,9 @@ export async function chargeTicketPayment(input: {
       brand,
       last4,
       number,
+      authorizeOnly: input.authorizeOnly,
+      stripeKey,
     });
-  }
-
-  if (requireStripeForHostedCharges()) {
-    throw new PublicError(
-      "Card payments are not configured on this deployment. Set STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, then redeploy.",
-    );
   }
 
   return chargeDemo({
@@ -111,21 +112,11 @@ async function chargeWithStripe(input: {
   brand: string;
   last4: string;
   number: string;
+  authorizeOnly?: boolean;
+  stripeKey: string;
 }): Promise<ChargeResult> {
-  const secret = getStripeSecretKey();
-  if (!secret) {
-    throw new PublicError(
-      "Card payments are not configured. Set STRIPE_SECRET_KEY (and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) on this host.",
-    );
-  }
-  if (requireStripeForHostedCharges() && !getStripePublishableKey()) {
-    throw new PublicError(
-      "Stripe publishable key is missing. Set NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to match your secret key mode (test or live).",
-    );
-  }
-
   const Stripe = (await import("stripe")).default;
-  const stripe = new Stripe(secret);
+  const stripe = new Stripe(input.stripeKey, { timeout: 8_000, maxNetworkRetries: 0 });
 
   const paymentMethod = await stripe.paymentMethods.create({
     type: "card",
@@ -149,13 +140,14 @@ async function chargeWithStripe(input: {
     description: input.description,
     receipt_email: input.email,
     payment_method: paymentMethod.id,
+    capture_method: input.authorizeOnly ? "manual" : "automatic",
     automatic_payment_methods: {
       enabled: true,
       allow_redirects: "never",
     },
   });
 
-  if (intent.status !== "succeeded") {
+  if (intent.status !== (input.authorizeOnly ? "requires_capture" : "succeeded")) {
     throw new PublicError("Your payment could not be completed. Check your payment status or contact the organizer before trying again.");
   }
 
@@ -167,6 +159,21 @@ async function chargeWithStripe(input: {
     mode: "stripe",
     paidAt: new Date(),
   };
+}
+
+export async function settleTicketAuthorization(ref: string, action: "capture" | "cancel", stripeKey = getStripeSecretKey()) {
+  if (ref.startsWith("pay_demo_")) return;
+  if (!ref.startsWith("pi_") || !stripeKey) throw new PublicError("Configure the original payment account before reviewing this ticket.", 409);
+  const Stripe = (await import("stripe")).default;
+  const stripe = new Stripe(stripeKey);
+  const options = { idempotencyKey: `event-authorization-${action}-${ref}` };
+  try {
+    const intent = await stripe.paymentIntents.retrieve(ref);
+    if (action === "capture" && intent.status !== "succeeded") await stripe.paymentIntents.capture(ref, {}, options);
+    if (action === "cancel" && intent.status !== "canceled") await stripe.paymentIntents.cancel(ref, {}, options);
+  } catch {
+    throw new PublicError("The payment authorization could not be updated. Check the payment provider before retrying.", 409);
+  }
 }
 
 function chargeDemo(input: {
@@ -238,20 +245,26 @@ function detectBrand(number: string) {
  * Stripe PaymentIntents (`pi_…`) are refunded via the API.
  * Demo / manual refs are recorded as refunded locally only.
  */
-export async function refundPayment(paymentRef: string | null | undefined): Promise<{ mode: "stripe" | "local" }> {
+export async function refundPayment(paymentRef: string | null | undefined, options?: {
+  amountCents: number; idempotencyKey: string; stripeKey?: string;
+}): Promise<{ mode: "stripe" | "local" }> {
   const ref = paymentRef?.trim() ?? "";
   if (!ref) return { mode: "local" };
-  if (!ref.startsWith("pi_") || paymentMode() !== "stripe") {
+  const key = options?.stripeKey ?? getStripeSecretKey();
+  if (options && ref.startsWith("pi_") && !key) throw new PublicError("Configure the original payment account before refunding this ticket.", 409);
+  if (!ref.startsWith("pi_") || !key) {
     return { mode: "local" };
   }
 
-  const secret = getStripeSecretKey();
-  if (!secret) return { mode: "local" };
-
   const Stripe = (await import("stripe")).default;
-  const stripe = new Stripe(secret);
+  const stripe = new Stripe(key);
   try {
-    await stripe.refunds.create({ payment_intent: ref });
+    const refund = await stripe.refunds.create({ payment_intent: ref, amount: options?.amountCents }, {
+      idempotencyKey: options?.idempotencyKey,
+    });
+    if (options && !["succeeded", "pending"].includes(refund.status ?? "")) {
+      throw new Error("Refund was not accepted");
+    }
   } catch {
     throw new PublicError(
       "We couldn’t refund that card charge. Check Stripe or record the refund manually after it clears.",

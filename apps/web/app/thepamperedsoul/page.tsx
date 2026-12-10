@@ -92,29 +92,11 @@ export default async function PamperedSoulHomePage() {
                 >
                   Open event
                 </Link>
-                {canCreate ? (
-                  <Link
-                    href="/thepamperedsoul/new"
-                    className="rounded-full border border-slate-900/15 px-3 py-1.5 text-sm"
-                  >
-                    Create event
-                  </Link>
-                ) : null}
               </div>
             </div>
           ) : (
             <p className="mt-4 text-sm text-slate-600">
-              {canCreate ? (
-                <>
-                  No events yet.{" "}
-                  <Link href="/thepamperedsoul/new" className="underline underline-offset-4">
-                    Create an event
-                  </Link>{" "}
-                  when you need an event night.
-                </>
-              ) : (
-                <>No events yet. Ask an owner to create one when you need an event night.</>
-              )}
+              {canCreate ? "No events yet. Open Events to create one." : "No events yet. Ask an owner to create one."}
             </p>
           )}
         </div>

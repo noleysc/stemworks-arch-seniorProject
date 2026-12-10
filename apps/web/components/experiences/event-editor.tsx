@@ -7,6 +7,11 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { SpaMenuPicker } from "@/components/experiences/spa-menu-picker";
+import { RegistrationQuestionsEditor } from "@/components/experiences/registration-questions-editor";
+import { PromoEditor } from "@/components/experiences/promo-editor";
+import { EventPageSettings } from "@/components/experiences/event-page-settings";
+import type { EventPromo } from "@/lib/experiences/event-promo";
+import { TicketControls, type TicketControlsValue } from "@/components/experiences/ticket-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,9 +19,11 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ExperienceEventRecord } from "@/lib/experiences/events";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
+import { EVENT_TIME_ZONE, eventTimeInput } from "@/lib/experiences/event-time";
+import { EVENT_DESKS, eventApi } from "@/lib/experiences/event-desks";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL, type SpaService } from "@/lib/experiences/spa-menu";
 
-type DraftTier = {
+type DraftTier = TicketControlsValue & {
   localId: string;
   id?: string;
   label: string;
@@ -36,19 +43,33 @@ function centsToDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
 }
 
-export function EventEditor({ event }: { event: ExperienceEventRecord }) {
+export function EventEditor({ event, canClone, promos, unlockCodes }: {
+  event: ExperienceEventRecord; canClone: boolean; promos: EventPromo[]; unlockCodes: Record<string, string>;
+}) {
   const router = useRouter();
+  const config = EVENT_DESKS[event.desk];
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   const [customTitle, setCustomTitle] = useState("");
   const [customTime, setCustomTime] = useState("");
   const [title, setTitle] = useState(event.title);
   const [summary, setSummary] = useState(event.summary);
   const [startsOn, setStartsOn] = useState(event.startsOn);
   const [startsAtLabel, setStartsAtLabel] = useState(event.startsAtLabel ?? "");
+  const [endsOn, setEndsOn] = useState(event.endsAtLabel ? event.endsOn ?? "" : "");
+  const [endTime, setEndTime] = useState(eventTimeInput(event.endsAtLabel));
   const [location, setLocation] = useState(event.location);
   const [capacity, setCapacity] = useState(String(event.capacity));
   const [hostDisplayName, setHostDisplayName] = useState(event.hostDisplayName);
+  const [registrationQuestions, setRegistrationQuestions] = useState(event.registrationQuestions);
+  const [promoCodes, setPromoCodes] = useState(promos);
+  const [waitlistEnabled, setWaitlistEnabled] = useState(event.waitlistEnabled);
+  const [guestPage, setGuestPage] = useState({
+    timeZone: event.timeZone ?? EVENT_TIME_ZONE, coverImageUrl: event.coverImageUrl ?? "",
+    eventVisibility: event.eventVisibility, confirmationMessage: event.confirmationMessage ?? "",
+    pageTheme: event.pageTheme ?? "", publicSlug: event.publicSlug ?? "",
+  });
   const [tiers, setTiers] = useState<DraftTier[]>(
     event.tiers.map((tier) => ({
       localId: tier.id,
@@ -58,6 +79,10 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
       price: centsToDollars(tier.priceCents),
       quantityAvailable: String(tier.quantityAvailable),
       sold: tier.quantitySold,
+      salesStart: tier.salesStart,
+      salesEnd: tier.salesEnd,
+      requiresApproval: tier.requiresApproval,
+      unlockCode: unlockCodes[tier.id],
     })),
   );
 
@@ -72,7 +97,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey(service.key);
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary`, {
+      await requestJson(eventApi(`events/${event.slug}/itinerary`, event.desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serviceKey: service.key, startsAtLabel: startsAtLabelValue }),
@@ -91,7 +116,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey("moment");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary`, {
+      await requestJson(eventApi(`events/${event.slug}/itinerary`, event.desk), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -113,7 +138,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey(id);
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/itinerary/${id}`, { method: "DELETE" }, "We couldn’t remove that itinerary item. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/itinerary/${id}`, event.desk), { method: "DELETE" }, "We couldn’t remove that itinerary item. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t remove that itinerary item. Please try again."));
@@ -126,7 +151,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey("save");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}`, {
+      await requestJson(eventApi(`events/${event.slug}`, event.desk), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -135,14 +160,24 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
           location,
           startsOn,
           startsAtLabel,
+          endsOn,
+          endTime,
           capacity,
           hostDisplayName,
+          registrationQuestions,
+          promoCodes: canClone ? promoCodes : undefined,
+          waitlistEnabled,
+          ...guestPage,
           tiers: tiers.map((tier) => ({
             id: tier.id,
             label: tier.label,
             description: tier.description,
             price: tier.price,
             quantityAvailable: tier.quantityAvailable,
+            salesStart: tier.salesStart ?? undefined,
+            salesEnd: tier.salesEnd ?? undefined,
+            requiresApproval: tier.requiresApproval,
+            unlockCode: tier.unlockCode ?? undefined,
           })),
         }),
       }, "We couldn’t save your event changes. Please try again.");
@@ -158,7 +193,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey("publish");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/publish`, { method: "POST" }, "We couldn’t publish your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/publish`, event.desk), { method: "POST" }, "We couldn’t publish your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t publish your event. Please try again."));
@@ -171,7 +206,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey("unpublish");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/unpublish`, { method: "POST" }, "We couldn’t unpublish your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/unpublish`, event.desk), { method: "POST" }, "We couldn’t unpublish your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t unpublish your event. Please try again."));
@@ -185,7 +220,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     setPendingKey("cancel");
     setError(null);
     try {
-      await requestJson(`/api/experiences/events/${event.slug}/cancel`, { method: "POST" }, "We couldn’t cancel your event. Please try again.");
+      await requestJson(eventApi(`events/${event.slug}/cancel`, event.desk), { method: "POST" }, "We couldn’t cancel your event. Please try again.");
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t cancel your event. Please try again."));
@@ -194,24 +229,47 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
     }
   }
 
+  async function cloneEvent() {
+    const fallback = "We couldn’t clone that event. Please try again.";
+    setPendingKey("clone");
+    setCloneError(null);
+    try {
+      const { event: copy } = await requestJson<{ event: { slug: string } }>(
+        eventApi(`events/${event.slug}/clone`, event.desk),
+        { method: "POST" },
+        fallback,
+      );
+      router.push(`${config.base}/${copy.slug}`);
+    } catch (err) {
+      setCloneError(requestErrorMessage(err, fallback));
+      setPendingKey(null);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap gap-3">
         <Link
-          href={`/thepamperedsoul/${event.slug}/preview`}
+          href={`${config.base}/${event.slug}/preview`}
           className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
         >
           Preview event page
         </Link>
         {published ? (
           <Link
-            href={`/e/${event.slug}`}
+            href={`/e/${event.publicSlug ?? event.slug}`}
             className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
             target="_blank"
           >
             Open guest checkout
           </Link>
         ) : null}
+        {canClone ? (
+          <Button type="button" variant="outline" className="rounded-full" disabled={pendingKey !== null} onClick={cloneEvent}>
+            {pendingKey === "clone" ? "Cloning…" : "Clone as draft"}
+          </Button>
+        ) : null}
+        {cloneError ? <p role="alert" className="w-full text-sm text-red-700">{cloneError}</p> : null}
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -232,6 +290,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
                 disabled={cancelled}
               />
             </Field>
+            <p className="text-xs text-slate-600">Use Markdown for links, bold text, and lists.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Date" htmlFor="edit-date">
                 <Input
@@ -249,6 +308,14 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
                   onChange={(e) => setStartsAtLabel(e.target.value)}
                   disabled={cancelled}
                 />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="End date (optional)" htmlFor="edit-end-date">
+                <Input id="edit-end-date" type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} disabled={cancelled} />
+              </Field>
+              <Field label="End time (optional)" htmlFor="edit-end-time">
+                <Input id="edit-end-time" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} disabled={cancelled} />
               </Field>
             </div>
             <Field label="Location" htmlFor="edit-location">
@@ -340,6 +407,9 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
                       ? `${tier.sold} sold · min quantity ${tier.sold} · ${formatTicketPrice(Math.round(Number(tier.price || 0) * 100) || 0)}`
                       : "No tickets sold yet"}
                   </p>
+                  {!cancelled ? <TicketControls ticket={tier} onChange={(patch) => setTiers((current) =>
+                    current.map((row) => row.localId === tier.localId ? { ...row, ...patch } : row),
+                  )} /> : null}
                   {tiers.length > 1 && tier.sold === 0 && !cancelled ? (
                     <button
                       type="button"
@@ -373,8 +443,15 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
                 Add ticket type
               </Button>
             ) : null}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={waitlistEnabled} disabled={cancelled} onChange={(event) => setWaitlistEnabled(event.target.checked)} />
+              Enable a waitlist
+            </label>
           </section>
 
+          <RegistrationQuestionsEditor questions={registrationQuestions} onChange={setRegistrationQuestions} disabled={cancelled || pendingKey !== null} />
+          <EventPageSettings value={guestPage} onChange={setGuestPage} disabled={cancelled || pendingKey !== null} />
+          {canClone ? <PromoEditor promos={promoCodes} onChange={setPromoCodes} disabled={cancelled || pendingKey !== null} /> : null}
           <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             {!cancelled ? (
               <Button type="button" disabled={pendingKey === "save"} onClick={saveDetails}>
@@ -405,10 +482,10 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
         <div className="space-y-6">
           <section className="space-y-4 rounded-3xl border border-slate-900/10 bg-white/80 p-5">
             <div>
-              <h2 className="font-display text-2xl">Treatments at this event</h2>
+              <h2 className="font-display text-2xl">{config.spa ? "Treatments at this event" : "Event itinerary"}</h2>
             </div>
             {event.itinerary.length === 0 ? (
-              <p className="text-sm text-slate-600">No treatments yet. Add a massage or facial from the menu.</p>
+              <p className="text-sm text-slate-600">{config.spa ? "No treatments yet. Add a massage or facial from the menu." : "No itinerary items yet."}</p>
             ) : (
               <ol className="space-y-3">
                 {event.itinerary.map((item) => (
@@ -456,7 +533,7 @@ export function EventEditor({ event }: { event: ExperienceEventRecord }) {
             ) : null}
           </section>
 
-          {!cancelled ? (
+          {!cancelled && config.spa ? (
             <section className="rounded-3xl border border-slate-900/10 bg-white/80 p-5">
               <h2 className="mb-4 font-display text-2xl">Spa menu</h2>
               <SpaMenuPicker selectedKeys={selectedKeys} onAdd={addService} disabled={Boolean(pendingKey)} />

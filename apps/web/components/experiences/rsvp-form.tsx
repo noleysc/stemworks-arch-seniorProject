@@ -3,13 +3,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { create as createQr } from "qrcode";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { paymentCheckoutHint } from "@/lib/experiences/payment-copy";
 import { requestErrorMessage, requestJson } from "@/lib/http";
-import { registrationDetailsSchema, type RegistrationDetails } from "@/lib/experiences/checkout-input";
+import { registrationDetailsSchema, SMS_REMINDER_DISCLOSURE, type RegistrationDetails } from "@/lib/experiences/checkout-input";
 import { validationMessage } from "@/lib/experiences/errors";
+import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
 
 type Vendor = {
   businessKey: string;
@@ -23,21 +26,40 @@ type Tier = {
   description: string;
   priceCents: number;
   remaining: number;
+  saleStatus?: string | null;
+  waitlist?: boolean;
+  requiresApproval?: boolean;
 };
+
+function ticketLimit(tier: Tier) {
+  return tier.saleStatus ? 0 : tier.remaining || (tier.waitlist ? 1 : 0);
+}
 
 export function RsvpForm({
   slug,
   vendors,
   disclosureText,
   tiers,
+  questions = [],
+  referralSource,
+  unlockCode,
+  eventRemaining,
+  smsRemindersEnabled = false,
 }: {
   slug: string;
   vendors: Vendor[];
   disclosureText: string;
   tiers: Tier[];
+  questions?: RegistrationQuestion[];
+  referralSource?: string;
+  unlockCode?: string;
+  eventRemaining?: number;
+  smsRemindersEnabled?: boolean;
 }) {
   const router = useRouter();
-  const available = tiers.filter((tier) => tier.remaining > 0);
+  const fieldId = useId();
+  const [ready, setReady] = useState(false);
+  const available = tiers.filter(ticketLimit);
   const [step, setStep] = useState<"details" | "payment">("details");
   const [details, setDetails] = useState<RegistrationDetails | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -45,15 +67,20 @@ export function RsvpForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
-    confirmationCode: string;
+    confirmationCode: string | null;
+    status: "confirmed" | "pending" | "waitlisted";
+    managePath: string;
     amountPaidCents: number;
     ticketQuantity: number;
     tierLabel: string;
+    ticketSummary: string;
     paymentLast4?: string;
     paymentBrand?: string;
   } | null>(null);
   const [tierKey, setTierKey] = useState(available[0]?.key ?? tiers[0]?.key ?? "general");
   const [quantity, setQuantity] = useState(1);
+  const [extraQuantities, setExtraQuantities] = useState<Record<string, number>>({});
+  const [quotedTotal, setQuotedTotal] = useState<number | null>(null);
   const [optIns, setOptIns] = useState<Record<string, boolean>>(
     Object.fromEntries(vendors.map((vendor) => [vendor.businessKey, false])),
   );
@@ -62,7 +89,23 @@ export function RsvpForm({
     () => tiers.find((tier) => tier.key === tierKey) ?? tiers[0],
     [tierKey, tiers],
   );
-  const totalCents = (selected?.priceCents ?? 0) * quantity;
+  const extras = tiers.filter((tier) => tier.key !== tierKey && (extraQuantities[tier.key] ?? 0) > 0)
+    .map((tier) => ({ tier, quantity: extraQuantities[tier.key] }));
+  const totalQuantity = quantity + extras.reduce((sum, item) => sum + item.quantity, 0);
+  const exceedsEventCapacity = eventRemaining !== undefined && totalQuantity > eventRemaining;
+  const waitsForApproval = Boolean(selected?.requiresApproval || (selected?.remaining === 0 && selected.waitlist) ||
+    (exceedsEventCapacity && selected?.waitlist) || extras.some(({ tier }) => tier.requiresApproval || (tier.remaining === 0 && tier.waitlist)));
+  const joinsWaitlist = Boolean(selected?.waitlist && (exceedsEventCapacity || selected.remaining === 0 ||
+    extras.some(({ tier }) => tier.remaining === 0)));
+  const requestLabel = joinsWaitlist ? "Join waitlist" : "Request tickets";
+  const subtotalCents = (selected?.priceCents ?? 0) * quantity
+    + extras.reduce((sum, item) => sum + item.tier.priceCents * item.quantity, 0);
+  const orderLabel = [`${quantity} × ${selected?.label ?? "Admission"}`, ...extras.map(({ tier, quantity }) => `${quantity} × ${tier.label}`)].join(", ");
+  const totalCents = step === "payment" ? quotedTotal ?? subtotalCents : subtotalCents;
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     if (previousStep.current !== step) {
@@ -76,13 +119,24 @@ export function RsvpForm({
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     setError(null);
-    if (!selected || selected.remaining < quantity) {
+    if (!selected || ticketLimit(selected) < quantity || extras.some(({ tier, quantity }) => ticketLimit(tier) < quantity)) {
       setError("There aren’t enough tickets left for that quantity. Please review your tickets.");
+      setStep("details");
+      return;
+    }
+    if (totalQuantity > 8) {
+      setError("Choose up to eight tickets per registration.");
+      setStep("details");
+      return;
+    }
+    if (exceedsEventCapacity && !selected.waitlist) {
+      setError("There aren’t enough spots left for this order. Choose fewer tickets.");
       setStep("details");
       return;
     }
 
     let guestDetails = details;
+    let checkoutTotal = totalCents;
     if (step === "details") {
       const parsed = registrationDetailsSchema.safeParse({
         fullName: String(formData.get("fullName") ?? ""),
@@ -90,11 +144,17 @@ export function RsvpForm({
         phone: String(formData.get("phone") ?? ""),
         tierKey,
         ticketQuantity: quantity,
+        additionalTickets: extras.map(({ tier, quantity }) => ({ tierKey: tier.key, quantity })),
         notes: String(formData.get("notes") ?? ""),
         guestNote: String(formData.get("guestNote") ?? ""),
         showOnGuestWall: formData.get("showOnGuestWall") === "on",
         networkOptIn: formData.get("networkOptIn") === "on",
         vendorOptIns: optIns,
+        smsReminder: formData.get("smsReminder") === "on",
+        answers: Object.fromEntries(questions.map(({ id }) => [id, String(formData.get(id) ?? "")])),
+        promoCode: String(formData.get("promoCode") ?? "").trim(),
+        referralSource,
+        unlockCode,
       });
       if (!parsed.success) {
         setError(validationMessage(parsed.error));
@@ -102,7 +162,25 @@ export function RsvpForm({
       }
       guestDetails = parsed.data;
       setDetails(parsed.data);
-      if (totalCents > 0) {
+      if (guestDetails.promoCode) {
+        const fallback = "We couldn’t apply that promo code.";
+        setPending(true);
+        try {
+          const quote = await requestJson<{ totalCents: number }>(`/api/experiences/events/${slug}/quote`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tierKey, ticketQuantity: quantity, promoCode: guestDetails.promoCode, unlockCode,
+              additionalTickets: guestDetails.additionalTickets }),
+          }, fallback);
+          checkoutTotal = quote.totalCents;
+        } catch (failure) {
+          setError(requestErrorMessage(failure, fallback));
+          return;
+        } finally {
+          setPending(false);
+        }
+      }
+      if (checkoutTotal > 0) {
+        setQuotedTotal(checkoutTotal);
         setStep("payment");
         return;
       }
@@ -118,7 +196,8 @@ export function RsvpForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...guestDetails,
-          ...(totalCents > 0
+          expectedTotalCents: checkoutTotal,
+          ...(checkoutTotal > 0
             ? {
                 payment: {
                   cardholderName: String(formData.get("cardholderName") ?? ""),
@@ -134,10 +213,13 @@ export function RsvpForm({
         ? "We couldn’t complete your ticket purchase. Check your payment status or contact the organizer before trying again."
         : "We couldn’t confirm your free tickets. Check your registration with the organizer before trying again.");
       setReceipt({
+        status: payload.status,
+        managePath: payload.managePath,
         confirmationCode: payload.confirmationCode,
         amountPaidCents: payload.amountPaidCents,
         ticketQuantity: payload.ticketQuantity,
         tierLabel: payload.tierLabel,
+        ticketSummary: payload.ticketSummary,
         paymentLast4: payload.paymentLast4 || undefined,
         paymentBrand: payload.paymentBrand || undefined,
       });
@@ -150,12 +232,19 @@ export function RsvpForm({
   }
 
   if (receipt) {
+    if (receipt.status !== "confirmed") return (
+      <div className="rounded-3xl bg-white p-6 text-slate-950">
+        <h2 className="font-display text-3xl">{receipt.status === "waitlisted" ? "You joined the waitlist" : "Registration pending approval"}</h2>
+        <p className="mt-3 text-sm">Your tickets are not confirmed yet. We’ll email your ticket if the host approves your request.</p>
+        <Link href={receipt.managePath} className="mt-3 inline-block text-sm underline">Manage your registration</Link>
+      </div>
+    );
     return (
       <div className="rounded-[1.75rem] border border-white/15 bg-white p-6 text-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
         <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-slate-500">You are in</p>
         <h2 className="mt-2 font-display text-3xl">Tickets confirmed</h2>
         <p className="mt-3 text-sm leading-6 text-slate-700">
-          {receipt.ticketQuantity} × {receipt.tierLabel} · {formatTicketPrice(receipt.amountPaidCents)}
+          {receipt.ticketSummary} · {formatTicketPrice(receipt.amountPaidCents)}
           {receipt.amountPaidCents === 0
             ? " · no payment required"
             : receipt.paymentLast4
@@ -165,9 +254,10 @@ export function RsvpForm({
         <p className="mt-4 rounded-2xl bg-slate-100 px-4 py-3 font-mono text-sm tracking-wide">
           {receipt.confirmationCode}
         </p>
+        {receipt.confirmationCode ? <TicketQr code={receipt.confirmationCode} /> : null}
+        <Link href={receipt.managePath} className="mt-3 inline-block text-sm underline">View or manage your ticket</Link>
         <p className="mt-4 text-sm leading-6 text-slate-600">
-          Marketing consent was saved only for the hosts you checked. Email and phone stay with the
-          organizer for this event, and with opted-in businesses for marketing.
+          Only the businesses you checked can send you marketing emails.
         </p>
       </div>
     );
@@ -175,6 +265,7 @@ export function RsvpForm({
 
   return (
     <form
+      method="post"
       onSubmit={onSubmit}
       className="space-y-5 rounded-[1.75rem] border border-white/15 bg-white p-6 text-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.35)]"
     >
@@ -187,20 +278,21 @@ export function RsvpForm({
         </h2>
       </div>
 
-      <fieldset hidden={step !== "details"} disabled={step !== "details" || pending} className="min-w-0 space-y-5">
+      <fieldset hidden={step !== "details"} disabled={!ready || step !== "details" || pending} className="min-w-0 space-y-5">
         <legend className="sr-only">Guest details and consent</legend>
       <div className="space-y-2">
         {tiers.map((tier) => {
-          const soldOut = tier.remaining <= 0;
+          const soldOut = !ticketLimit(tier);
           const active = tier.key === tierKey;
           return (
             <button
               key={tier.key}
               type="button"
               disabled={soldOut}
-              onClick={() => {
-                setTierKey(tier.key);
-                setQuantity((current) => Math.min(current, tier.remaining));
+                onClick={() => {
+                  setTierKey(tier.key);
+                  setQuantity((current) => Math.min(current, ticketLimit(tier)));
+                  setExtraQuantities((current) => ({ ...current, [tier.key]: 0 }));
               }}
               className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
                 active
@@ -211,7 +303,7 @@ export function RsvpForm({
               <span>
                 <span className="block font-medium">{tier.label}</span>
                 <span className={`block text-sm ${active ? "" : "text-slate-600"}`}>
-                  {soldOut ? "Sold out" : tier.description}
+                  {tier.saleStatus ?? (soldOut ? "Sold out" : tier.remaining === 0 ? "Waitlist" : tier.requiresApproval ? "Approval required" : tier.description)}
                 </span>
               </span>
               <span className="whitespace-nowrap font-medium">{formatTicketPrice(tier.priceCents)}</span>
@@ -222,25 +314,59 @@ export function RsvpForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Your name" name="fullName" required />
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-600">Tickets</span>
+        <div className="text-sm">
+          <label htmlFor={`${fieldId}-quantity`} className="mb-1 block text-slate-600">Tickets</label>
           <select
+            id={`${fieldId}-quantity`}
             value={quantity}
             onChange={(event) => setQuantity(Number(event.target.value))}
             className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2 outline-none focus:border-slate-500"
           >
-            {Array.from({ length: Math.min(8, selected?.remaining || 1) }, (_, index) => index + 1).map((n) => (
+            {Array.from({ length: Math.min(8, (selected && ticketLimit(selected)) || 1) }, (_, index) => index + 1).map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
             ))}
           </select>
-        </label>
+        </div>
         <Field label="Email" name="email" type="email" required autoComplete="email" />
         <Field label="Phone" name="phone" type="tel" required autoComplete="tel" placeholder="239-555-0100" />
       </div>
 
+      {available.filter((tier) => tier.key !== tierKey).length ? (
+        <details className="space-y-2 rounded-xl border border-slate-200 p-3">
+          <summary className="cursor-pointer text-sm font-medium">Add other ticket types</summary>
+          {available.filter((tier) => tier.key !== tierKey).map((tier) => (
+            <label key={tier.key} className="flex items-center justify-between gap-3 text-sm">
+              <span>{tier.label} · {formatTicketPrice(tier.priceCents)}</span>
+              <select value={extraQuantities[tier.key] ?? 0} className="rounded-md border px-2 py-1"
+                onChange={(event) => setExtraQuantities((current) => ({ ...current, [tier.key]: Number(event.target.value) }))}>
+                {Array.from({ length: Math.min(8, ticketLimit(tier)) + 1 }, (_, count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </label>
+          ))}
+        </details>
+      ) : null}
+
+      {questions.map(({ id, label, required, options }) => options.length ? (
+        <div key={id} className="space-y-1 text-sm">
+          <label htmlFor={`${fieldId}-${id}`}>{label}{required ? " (required)" : ""}</label>
+          <select id={`${fieldId}-${id}`} name={id} required={required} defaultValue="" className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2">
+            <option value="">Choose an option</option>
+            {options.map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </div>
+      ) : <Field key={id} name={id} label={label} required={required} />)}
+
       <Field label="A note for the wall (optional)" name="guestNote" placeholder="Saving my spot" />
+      {subtotalCents > 0 ? <Field label="Promo code (optional)" name="promoCode" /> : null}
+
+      {smsRemindersEnabled ? (
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="smsReminder" className="mt-1" />
+          <span>{SMS_REMINDER_DISCLOSURE}</span>
+        </label>
+      ) : null}
 
       <label className="flex items-start gap-3 text-sm">
         <input type="checkbox" name="showOnGuestWall" defaultChecked className="mt-1" />
@@ -255,7 +381,7 @@ export function RsvpForm({
 
       <fieldset className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
         <legend className="px-1 text-sm font-medium text-slate-900">Marketing consent</legend>
-        <p className="text-sm leading-6 text-slate-600">{disclosureText}</p>
+        <p className="text-sm leading-6 text-slate-600">{disclosureText.replace(" (email and SMS)", " (email)")}</p>
         {vendors.map((vendor) => (
           <label key={vendor.businessKey} className="flex items-start gap-3 text-sm">
             <input
@@ -267,7 +393,7 @@ export function RsvpForm({
               }
             />
             <span>
-              <span className="font-medium">Yes — {vendor.displayName} may market to me</span>
+              <span className="font-medium">Yes — {vendor.displayName} may send me marketing emails</span>
               <span className="text-slate-600"> · {vendor.roleLabel}</span>
             </span>
           </label>
@@ -282,12 +408,12 @@ export function RsvpForm({
       {step === "payment" ? (
         <>
         <div className="rounded-2xl bg-slate-100 px-4 py-3 text-sm">
-          <p className="font-medium">{quantity} × {selected?.label} · {formatTicketPrice(totalCents)}</p>
+          <p className="font-medium">{orderLabel} · {formatTicketPrice(totalCents)}</p>
           <p className="mt-1 break-words text-slate-600">{details?.fullName} · {details?.email}</p>
         </div>
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
-          <p className="text-sm text-slate-600">{paymentCheckoutHint()}</p>
+          <p className="text-sm text-slate-600">{paymentCheckoutHint(waitsForApproval)}</p>
           <Field label="Name on card" name="cardholderName" required autoComplete="cc-name" />
           <Field
             label="Card number"
@@ -313,18 +439,30 @@ export function RsvpForm({
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       <button
         type="submit"
-        disabled={pending || !selected || selected.remaining <= 0}
+        disabled={!ready || pending || !selected || !ticketLimit(selected)}
         className="w-full rounded-full bg-[color:var(--ps-button,#0f172a)] px-5 py-3 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-60"
       >
         {pending
-          ? totalCents > 0
-            ? "Charging card…"
-            : "Confirming…"
+          ? "Submitting…"
           : totalCents === 0
-            ? "Get free tickets"
-            : step === "details" ? "Next: Payment" : `Pay ${formatTicketPrice(totalCents)} · get tickets`}
+            ? waitsForApproval ? requestLabel : "Get free tickets"
+            : step === "details" ? "Next: Payment"
+              : waitsForApproval ? `Authorize ${formatTicketPrice(totalCents)} · ${requestLabel.toLowerCase()}`
+                : `Pay ${formatTicketPrice(totalCents)} · get tickets`}
       </button>
     </form>
+  );
+}
+
+export function TicketQr({ code }: { code: string }) {
+  const { modules } = createQr(code);
+  const path = Array.from(modules.data, (value, index) => value
+    ? `M${index % modules.size} ${Math.floor(index / modules.size)}h1v1h-1z`
+    : "").join("");
+  return (
+    <svg role="img" aria-label="Ticket check-in QR code" viewBox={`-4 -4 ${modules.size + 8} ${modules.size + 8}`} className="mt-3 h-36 w-36 bg-white" shapeRendering="crispEdges">
+      <path d={path} fill="black" />
+    </svg>
   );
 }
 

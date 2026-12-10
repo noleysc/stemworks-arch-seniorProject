@@ -11,19 +11,29 @@ import {
   type SpaAppearance,
 } from "@/lib/experiences/appearance-theme";
 import { PublicError } from "@/lib/experiences/errors";
-import { ensurePamperedSoul } from "@/lib/tenancy";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
+import { eventVenture } from "@/lib/experiences/event-scope";
 
 /** Server-side persistence for the spa's guest look. Theme math lives in `appearance-theme`. */
 
-export async function getSpaAppearance(): Promise<SpaAppearance> {
-  const venture = await ensurePamperedSoul();
+export async function getSpaAppearance(desk: EventDesk = DEFAULT_EVENT_DESK): Promise<SpaAppearance> {
+  const venture = await eventVenture(desk);
   const row = await prisma.ventureAppearance.findUnique({ where: { ventureId: venture.id } });
-  return row ? toAppearance(row) : { ...DEFAULT_SPA_APPEARANCE };
+  return row ? toAppearance(row) : defaultAppearance(desk);
 }
 
-export async function updateSpaAppearance(raw: AppearanceInput): Promise<SpaAppearance> {
+function defaultAppearance(desk: EventDesk): SpaAppearance {
+  if (desk === "jade") return {
+    ...DEFAULT_SPA_APPEARANCE, brandName: EVENT_DESKS.jade.name,
+    tagline: null, logoUrl: null, brandColor: "#125645", accentColor: "#D8BC7A",
+    showServiceIcons: false, showServiceDetails: false,
+  };
+  return { ...DEFAULT_SPA_APPEARANCE };
+}
+
+export async function updateSpaAppearance(raw: AppearanceInput, desk: EventDesk = DEFAULT_EVENT_DESK): Promise<SpaAppearance> {
   const input = appearanceInputSchema.parse(raw);
-  const venture = await ensurePamperedSoul();
+  const venture = await eventVenture(desk);
   const data = {
     brandName: input.brandName,
     tagline: emptyToNull(input.tagline),
@@ -47,10 +57,10 @@ export async function updateSpaAppearance(raw: AppearanceInput): Promise<SpaAppe
 }
 
 /** Restores the built-in look. */
-export async function resetSpaAppearance(): Promise<SpaAppearance> {
-  const venture = await ensurePamperedSoul();
+export async function resetSpaAppearance(desk: EventDesk = DEFAULT_EVENT_DESK): Promise<SpaAppearance> {
+  const venture = await eventVenture(desk);
   await prisma.ventureAppearance.deleteMany({ where: { ventureId: venture.id } });
-  return { ...DEFAULT_SPA_APPEARANCE };
+  return defaultAppearance(desk);
 }
 
 export function requireOwnerAppearanceAccess(canEdit: boolean) {

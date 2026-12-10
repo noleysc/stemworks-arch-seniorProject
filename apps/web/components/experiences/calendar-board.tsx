@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { businessYearMonth } from "@/lib/dates";
 import { buildMonthGrid, type CalendarItem } from "@/lib/experiences/calendar-shared";
+import { DEFAULT_EVENT_DESK, eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 import { cn } from "@/lib/utils";
 import { RequestError, requestErrorMessage, requestJson } from "@/lib/http";
 
@@ -20,7 +21,7 @@ const kindStyles: Record<CalendarItem["kind"], string> = {
   ticketed_guest: "bg-slate-700 text-white",
 };
 
-export function CalendarBoard() {
+export function CalendarBoard({ desk = DEFAULT_EVENT_DESK }: { desk?: EventDesk }) {
   const searchParams = useSearchParams();
   const businessNow = businessYearMonth();
   const yearParam = searchParams.get("year");
@@ -57,7 +58,7 @@ export function CalendarBoard() {
     setPending(true);
     setError(null);
     try {
-      const body = await requestJson<{ items: CalendarItem[] }>(`/api/experiences/calendar?year=${nextYear}&month=${nextMonth}`, {}, "We couldn’t load the calendar. Please try again.");
+      const body = await requestJson<{ items: CalendarItem[] }>(eventApi(`calendar?year=${nextYear}&month=${nextMonth}`, desk), {}, "We couldn’t load the calendar. Please try again.");
       if (!Array.isArray(body.items)) throw new RequestError("We couldn’t load the calendar. Please try again.");
       setItems(body.items);
     } catch (err) {

@@ -25,6 +25,7 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith("/api")) return NextResponse.next();
+  if (pathname === "/vendor/marketing" || pathname.startsWith("/unsubscribe/marketing/")) return NextResponse.next();
 
   for (const rule of LEGACY_REWRITES) {
     const match = pathname.match(rule.from);

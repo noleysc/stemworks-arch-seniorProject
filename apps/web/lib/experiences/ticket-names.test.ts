@@ -50,8 +50,9 @@ test("valid distinct names, free tiers, and edit IDs remain accepted", () => {
 
 test("creation and editing APIs return the duplicate-name instruction as plain text", async () => {
   const body = { ...details, tiers: [ticket("VIP"), ticket("VIP!")] };
+  const cookie = `stemworks_session=${encodeURIComponent(JSON.stringify({ signedIn: true, activeVenture: "pampered_soul", role: "owner" }))}`;
   const request = () => new Request("http://localhost/api/experiences/events", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body),
   });
   for (const response of [await POST(request()), await PATCH(request(), { params: { slug: "validation-fails-before-lookup" } })]) {
     assert.equal(response.status, 400);

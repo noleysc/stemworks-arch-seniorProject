@@ -13,6 +13,7 @@ const links = [
   { href: "/jade/products", label: "Products" },
   { href: "/jade/batches", label: "Batches" },
   { href: "/jade/orders", label: "Orders" },
+  { href: "/jade/events", label: "Events" },
 ];
 
 export function JadeNav() {

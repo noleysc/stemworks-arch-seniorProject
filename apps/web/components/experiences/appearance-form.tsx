@@ -20,6 +20,7 @@ import {
 } from "@/lib/experiences/appearance-theme";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import { cn } from "@/lib/utils";
+import { DEFAULT_EVENT_DESK, EVENT_DESKS, eventApi, type EventDesk } from "@/lib/experiences/event-desks";
 
 const SAVE_FALLBACK = "We couldn’t save the appearance. Please try again.";
 const RESET_FALLBACK = "We couldn’t reset the appearance. Please try again.";
@@ -31,7 +32,8 @@ const SAMPLE_SERVICE = {
   detail: "Smooth gliding strokes with oil or cream to ease tension.",
 };
 
-export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
+export function AppearanceForm({ initial, desk = DEFAULT_EVENT_DESK }: { initial: SpaAppearance; desk?: EventDesk }) {
+  const spa = EVENT_DESKS[desk].spa;
   const [appearance, setAppearance] = useState(initial);
   const [preview, setPreview] = useState<GuestSurface>("invite");
   const [pending, setPending] = useState<"save" | "reset" | null>(null);
@@ -51,7 +53,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
     setNotice(null);
     try {
       const body = await requestJson<{ appearance: SpaAppearance }>(
-        "/api/experiences/appearance",
+        eventApi("appearance", desk),
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -60,7 +62,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
         SAVE_FALLBACK,
       );
       setAppearance(body.appearance);
-      setNotice("Saved. Event invites and the booking page use this look now.");
+      setNotice(spa ? "Saved. Event invites and the booking page use this look now." : "Saved. Jade event invites use this look now.");
     } catch (err) {
       setError(requestErrorMessage(err, SAVE_FALLBACK));
     } finally {
@@ -75,12 +77,12 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
     setNotice(null);
     try {
       const body = await requestJson<{ appearance: SpaAppearance }>(
-        "/api/experiences/appearance",
+        eventApi("appearance", desk),
         { method: "DELETE" },
         RESET_FALLBACK,
       );
       setAppearance(body.appearance);
-      setNotice("Reset to the original Pampered Soul look.");
+      setNotice("Restored the original look.");
     } catch (err) {
       setError(requestErrorMessage(err, RESET_FALLBACK));
     } finally {
@@ -101,7 +103,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
   return (
     <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
       <form onSubmit={onSubmit} className="min-w-0 space-y-8 rounded-3xl border border-slate-900/10 bg-white/90 p-5 sm:p-6">
-        <Section title="Brand" hint="Shown at the top of the booking page and as the default host on new events.">
+        <Section title="Brand" hint={spa ? "Shown at the top of the booking page and as the default host on new events." : "Shown on Jade event invites and used as the default host name."}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Brand name" htmlFor="brandName">
               <Input
@@ -118,7 +120,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
                 value={appearance.tagline ?? ""}
                 onChange={(event) => patch("tagline", event.target.value || null)}
                 maxLength={160}
-                placeholder="Massage · facials · quiet rooms"
+                placeholder={spa ? "Massage · facials · quiet rooms" : "Workshops and gatherings"}
               />
             </Field>
           </div>
@@ -139,7 +141,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
             <ColorField
               id="brandColor"
               label="Brand color"
-              hint="Buttons, selected services, night background"
+              hint={spa ? "Buttons, selected services, night background" : "Buttons and event backgrounds"}
               value={appearance.brandColor}
               onChange={(value) => patch("brandColor", value)}
             />
@@ -174,6 +176,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
           />
         </Section>
 
+        {spa ? <>
         <Section title="Service booking" hint="The public booking page and lobby display.">
           <SurfacePicker
             legend="Booking background"
@@ -205,7 +208,6 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
             />
           </Field>
         </Section>
-
         <Section title="Services" hint="How treatments appear on the booking page and on event invites.">
           <Toggle
             id="showServiceIcons"
@@ -228,6 +230,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
             }}
           />
         </Section>
+        </> : null}
 
         <div className="space-y-3 border-t border-slate-900/10 pt-5">
           {error ? (
@@ -247,14 +250,14 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
             <Button type="button" variant="outline" disabled={pending !== null} onClick={onReset}>
               {pending === "reset" ? "Resetting…" : "Reset to default"}
             </Button>
-            <a
+            {spa ? <a
               href="/book"
               target="_blank"
               rel="noreferrer"
               className="text-sm font-medium text-slate-900 underline underline-offset-4"
             >
               Open booking page
-            </a>
+            </a> : null}
           </div>
         </div>
       </form>
@@ -262,7 +265,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
       <div className="min-w-0 space-y-3 lg:sticky lg:top-24">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm font-medium text-slate-800">Live preview</p>
-          <div className="flex gap-1 rounded-full bg-slate-100 p-1 ring-1 ring-slate-200" role="group" aria-label="Preview surface">
+          {spa ? <div className="flex gap-1 rounded-full bg-slate-100 p-1 ring-1 ring-slate-200" role="group" aria-label="Preview surface">
             {(
               [
                 { key: "invite", label: "Event invite" },
@@ -282,9 +285,9 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
                 {tab.label}
               </button>
             ))}
-          </div>
+          </div> : null}
         </div>
-        <AppearancePreview appearance={previewAppearance} surface={preview} />
+        <AppearancePreview appearance={previewAppearance} surface={preview} spa={spa} />
         <p className="text-xs leading-5 text-slate-600">
           The preview updates as you edit. Guests see changes after you save.
         </p>
@@ -293,7 +296,7 @@ export function AppearanceForm({ initial }: { initial: SpaAppearance }) {
   );
 }
 
-function AppearancePreview({ appearance, surface }: { appearance: SpaAppearance; surface: GuestSurface }) {
+function AppearancePreview({ appearance, surface, spa }: { appearance: SpaAppearance; surface: GuestSurface; spa: boolean }) {
   return (
     <SpaGuestTheme
       appearance={appearance}
@@ -311,9 +314,9 @@ function AppearancePreview({ appearance, surface }: { appearance: SpaAppearance;
         {surface === "invite" ? (
           <>
             <SpaBrandMark appearance={appearance} label={`Hosted by ${appearance.brandName}`} />
-            <h2 className="break-words font-display text-4xl leading-[0.95]">Moonlight Soak Night</h2>
+            <h2 className="break-words font-display text-4xl leading-[0.95]">{spa ? "Moonlight Soak Night" : "Jade Studio Night"}</h2>
             <p className="text-sm leading-6" style={{ color: "var(--ps-muted)" }}>
-              An evening of treatments, tea, and quiet company.
+              {spa ? "An evening of treatments, tea, and quiet company." : "An evening of design, conversation, and music."}
             </p>
             <div className="flex flex-wrap gap-2 text-sm">
               {["Fri, Dec 12 · 7:00 PM", "12 going · from $45"].map((item) => (
@@ -326,7 +329,7 @@ function AppearancePreview({ appearance, surface }: { appearance: SpaAppearance;
                 </span>
               ))}
             </div>
-            <div
+            {spa ? <div
               className="rounded-[1.5rem] p-4"
               style={{ background: "var(--ps-panel)", border: "1px solid var(--ps-panel-border)" }}
             >
@@ -346,7 +349,7 @@ function AppearancePreview({ appearance, surface }: { appearance: SpaAppearance;
                   {SAMPLE_SERVICE.meta}
                 </p>
               </div>
-            </div>
+            </div> : null}
             <PreviewCard heading="Join the night" button="Get tickets" />
           </>
         ) : (
