@@ -19,11 +19,11 @@ Set these for **Production** and **Preview** (team shared env vars must be **lin
 
 | Key | Source |
 | --- | --- |
-| `DATABASE_URL` | Supabase Connect → Transaction pooler (`:6543`) + `?pgbouncer=true`. Username must be `postgres.<project-ref>` (not bare `postgres`). |
-| `DIRECT_URL` | Supabase Connect → Session pooler (`:5432`) or direct. Same `postgres.<project-ref>` username on the pooler host. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → API |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings → API → `anon` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role` |
+| `DATABASE_URL` | Test project `stemworks-test` (`vmfmklooppgfeslkmtoe`) Transaction pooler (`:6543`) + `?pgbouncer=true`. Username must be `postgres.<project-ref>`. |
+| `DIRECT_URL` | Same test project Session pooler (`:5432`) or direct. |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://vmfmklooppgfeslkmtoe.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Test project Settings → API → `anon` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Test project Settings → API → `service_role` |
 | `STRIPE_SECRET_KEY` | Stripe test mode → `sk_test_…` |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe test mode → `pk_test_…` |
 | `JADE_EVENTS_STRIPE_SECRET_KEY` | Jade Experiences' Stripe test secret, required for paid Jade tickets |

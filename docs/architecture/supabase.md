@@ -2,16 +2,30 @@
 
 Stemworks is wired to a Supabase project so the repo can connect through Supabase GitHub Integration. Prisma uses **Postgres** (`DATABASE_URL` + `DIRECT_URL`); see [vercel.md](vercel.md) for hosted wiring. This document covers project identity, runtime clients, and dashboard connection.
 
-## Project
+## Project (current hosted test)
+
+Hosted Vercel desks use the **test** project below until the Stemworks Development owner can share database access for `stemworks-dev`.
+
+| Field | Value |
+| --- | --- |
+| Name | `stemworks-test` |
+| Org | StemworksDemo (test) |
+| Dashboard | https://supabase.com/dashboard/project/vmfmklooppgfeslkmtoe |
+| Project ref | `vmfmklooppgfeslkmtoe` |
+| API URL | https://vmfmklooppgfeslkmtoe.supabase.co |
+| GitHub repo | [noleysc/stemworks-arch-seniorProject](https://github.com/noleysc/stemworks-arch-seniorProject) |
+| Working directory | `.` |
+
+## Stemworks Development (blocked for now)
 
 | Field | Value |
 | --- | --- |
 | Name | `stemworks-dev` |
-| Dashboard | https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib |
+| Org | Stemworks Development |
 | Project ref | `kcskzamqbpzxlfpqisib` |
 | API URL | https://kcskzamqbpzxlfpqisib.supabase.co |
-| GitHub repo | [noleysc/stemworks-arch-seniorProject](https://github.com/noleysc/stemworks-arch-seniorProject) |
-| Working directory | `.` |
+
+Switching hosted env vars to that project needs its Postgres password (or Owner/Admin rights to reset it). Until then, keep Auth + Postgres on `stemworks-test`.
 
 CLI config lives in [`supabase/config.toml`](../../supabase/config.toml) with `project_id = "stemworks"`. Env placeholders are in [`apps/web/.env.example`](../../apps/web/.env.example). Do not commit real passwords or service-role keys.
 
@@ -23,7 +37,7 @@ CLI config lives in [`supabase/config.toml`](../../supabase/config.toml) with `p
 
 ## Connect GitHub Integration
 
-1. Open the [project dashboard](https://supabase.com/dashboard/project/kcskzamqbpzxlfpqisib).
+1. Open the [test project dashboard](https://supabase.com/dashboard/project/vmfmklooppgfeslkmtoe).
 2. Go to **Project Settings → Integrations**.
 3. Choose **Authorize GitHub** (or connect GitHub if not already linked).
 4. Select the repo **noleysc/stemworks-arch-seniorProject**.
@@ -36,4 +50,4 @@ A personal access token can link the Supabase CLI to this project. GitHub Integr
 
 Cursor MCP for this project is configured in [`.cursor/mcp.json`](../../.cursor/mcp.json), pointing at:
 
-`https://mcp.supabase.com/mcp?project_ref=kcskzamqbpzxlfpqisib`
+`https://mcp.supabase.com/mcp?project_ref=vmfmklooppgfeslkmtoe`
