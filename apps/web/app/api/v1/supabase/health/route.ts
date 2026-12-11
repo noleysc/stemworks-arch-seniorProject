@@ -10,7 +10,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const PROJECT = "stemworks-dev";
+const PROJECT = "stemworks-test";
 
 export async function GET() {
   const url = getSupabaseUrl();
