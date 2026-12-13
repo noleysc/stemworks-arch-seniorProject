@@ -14,6 +14,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       venture={session.activeVenture}
       definition={session.definition}
       appOwner={session.appOwner}
+      canChangePassword={Boolean(session.staffEmail)}
     >
       {children}
     </AppShell>
