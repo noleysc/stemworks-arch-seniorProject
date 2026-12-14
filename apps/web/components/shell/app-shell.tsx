@@ -16,12 +16,14 @@ export function AppShell({
   venture,
   definition,
   appOwner,
+  canChangePassword,
   children,
 }: {
   role: AppRole;
   venture: VentureKey;
   definition: RoleDefinition;
   appOwner: boolean;
+  canChangePassword: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -66,6 +68,7 @@ export function AppShell({
               role={role}
               venture={venture}
               appOwner={appOwner}
+              canChangePassword={canChangePassword}
               persona={definition.persona}
               ventureName={definition.ventureName}
             />
@@ -113,6 +116,7 @@ export function AppShell({
                 role={role}
                 venture={venture}
                 appOwner={appOwner}
+                canChangePassword={canChangePassword}
                 persona={definition.persona}
                 ventureName={definition.ventureName}
               />

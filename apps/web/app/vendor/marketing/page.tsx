@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
+import { getDemoSession } from "@/lib/auth/session";
 import { campaignDesk } from "@/lib/experiences/marketing";
 import { campaignDisplayName, emailConfig } from "@/lib/experiences/messaging-config";
 import { signInMessaging, signOutMessaging } from "./actions";
@@ -12,10 +14,15 @@ export default async function MarketingPage({ searchParams }: { searchParams: { 
   const config = EVENT_DESKS[workspace];
   const { identity, desk } = await campaignDesk(workspace);
   const enabled = Boolean(emailConfig(workspace));
+  const canChangePassword = identity?.email && (identity.vendor || identity.operator) &&
+    getDemoSession().staffEmail !== identity.email;
   return <main className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
     <header className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-stone-300 pb-5">
       <div><p className="text-sm text-stone-600">{config.name}</p><h1 className="mt-1 font-display text-5xl">Messaging</h1></div>
-      {identity && <form action={signOutMessaging}><input type="hidden" name="desk" value={workspace} /><button className="text-sm underline underline-offset-4">Sign out of Messaging</button></form>}
+      {identity && <div className="flex flex-wrap items-center gap-4">
+        {canChangePassword && <ChangePasswordDialog surface="messaging" className="text-sm underline underline-offset-4" />}
+        <form action={signOutMessaging}><input type="hidden" name="desk" value={workspace} /><button className="text-sm underline underline-offset-4">Sign out of Messaging</button></form>
+      </div>}
     </header>
     {!identity || (!identity.vendor && !identity.operator) ? <form action={signInMessaging} className="max-w-sm space-y-4">
       <input type="hidden" name="desk" value={workspace} />

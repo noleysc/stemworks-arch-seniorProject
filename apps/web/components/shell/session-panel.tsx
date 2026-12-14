@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 
+import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
 import type { AppRole } from "@/lib/auth/roles";
 import { listVentures, type VentureKey } from "@/lib/auth/ventures";
 import { cn } from "@/lib/utils";
@@ -12,12 +13,14 @@ export function SessionPanel({
   role,
   venture,
   appOwner,
+  canChangePassword,
   persona,
   ventureName,
 }: {
   role: AppRole;
   venture: VentureKey;
   appOwner: boolean;
+  canChangePassword: boolean;
   persona: string;
   ventureName: string;
 }) {
@@ -90,6 +93,14 @@ export function SessionPanel({
           </div>
         </div>
       ) : null}
+
+      {canChangePassword && (
+        <ChangePasswordDialog
+          surface="desk"
+          disabled={pending}
+          className="w-full rounded-lg bg-white px-2.5 py-2 text-left text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100"
+        />
+      )}
 
       <button
         type="button"

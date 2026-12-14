@@ -24,6 +24,7 @@ export default function RootPage() {
               role={session.role}
               venture={session.activeVenture}
               appOwner
+              canChangePassword={Boolean(session.staffEmail)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}
             />

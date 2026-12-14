@@ -1,4 +1,4 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type SetAllCookies } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { MESSAGING_AUTH_COOKIE } from "@/lib/auth/session";
@@ -13,7 +13,7 @@ const vendorSchema = z.object({
   mailingAddress: z.string().trim().min(1).max(400),
 });
 
-export function messagingAuth() {
+export function messagingAuth(setAll?: SetAllCookies) {
   const url = getSupabaseUrl();
   const key = getSupabaseAnonKey();
   if (!url || !key) return null;
@@ -22,10 +22,10 @@ export function messagingAuth() {
     cookieOptions: { name: MESSAGING_AUTH_COOKIE, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
     cookies: {
       getAll: () => store.getAll(),
-      setAll: (values) => {
+      setAll: setAll ?? ((values) => {
         try { values.forEach(({ name, value, options }) => store.set(name, value, options)); }
         catch { /* Server components are read-only. Actions and route handlers can refresh cookies. */ }
-      },
+      }),
     },
   });
 }
