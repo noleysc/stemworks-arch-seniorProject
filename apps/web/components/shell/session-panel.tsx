@@ -3,6 +3,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
@@ -31,8 +32,13 @@ export function SessionPanel({
   persona: string;
   ventureName: string;
 }) {
+  const pathname = usePathname();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pricingHref = "/platform/pricing";
+  const viewingPricing = pathname === pricingHref;
+  const selectedItem = "bg-stone-950 text-white";
+  const unselectedItem = "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100";
   const actionClassName = cn(
     "rounded-lg bg-white text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100",
     actionsOnly ? "px-4 py-2" : "w-full px-2.5 py-2 text-left",
@@ -80,35 +86,48 @@ export function SessionPanel({
         <div className="space-y-2">
           <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">View venture</p>
           <div className="grid gap-1.5">
-            {listVentures().map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  if (pending || (item.key === venture && item.key === viewedVenture)) return;
-                  void post({ action: "switch_venture", venture: item.key }, item.deskHref).catch((err) => {
-                    setError(err instanceof Error ? err.message : "Could not switch.");
-                  });
-                }}
+            {listVentures().map((item) => {
+              const selected = !viewingPricing && item.key === viewedVenture;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  disabled={pending}
+                  aria-current={selected ? "true" : undefined}
+                  onClick={() => {
+                    if (pending || (selected && item.key === venture)) return;
+                    void post({ action: "switch_venture", venture: item.key }, item.deskHref).catch((err) => {
+                      setError(err instanceof Error ? err.message : "Could not switch.");
+                    });
+                  }}
+                  className={cn(
+                    "rounded-lg px-2.5 py-2 text-left text-sm transition",
+                    selected ? selectedItem : unselectedItem,
+                    pending && "opacity-60",
+                  )}
+                >
+                  {item.shortName}
+                </button>
+              );
+            })}
+            {pricingDemo && (
+              <Link
+                href={pricingHref}
+                aria-current={viewingPricing ? "page" : undefined}
                 className={cn(
                   "rounded-lg px-2.5 py-2 text-left text-sm transition",
-                  item.key === viewedVenture
-                    ? "bg-stone-950 text-white"
-                    : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100",
-                  pending && "opacity-60",
+                  viewingPricing ? selectedItem : unselectedItem,
                 )}
               >
-                {item.shortName}
-              </button>
-            ))}
-            {pricingDemo && <Link href="/platform/pricing" className={actionClassName}>Pricing calculator</Link>}
+                Pricing calculator
+              </Link>
+            )}
           </div>
         </div>
       ) : null}
 
       <div className={actionsOnly ? "flex flex-wrap justify-center gap-3" : "space-y-3"}>
-        {actionsOnly && appOwner && pricingDemo && <Link href="/platform/pricing" className={actionClassName}>Pricing calculator</Link>}
+        {actionsOnly && appOwner && pricingDemo && <Link href={pricingHref} className={actionClassName}>Pricing calculator</Link>}
         {!actionsOnly && !appOwner && role === "owner" && pricingDemo && (
           <div className="grid gap-2">
             <Link href="/account/pricing" className={actionClassName}>Subscription & pricing</Link>
