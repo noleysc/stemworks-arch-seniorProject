@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import type { AppRole } from "@/lib/auth/roles";
 import { cn } from "@/lib/utils";
 
@@ -30,12 +31,15 @@ export function SessionPanel({
   const pathname = usePathname();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pricingHref = "/platform/pricing";
-  const viewingPricing = pathname === pricingHref;
-  const actionClassName = cn(
-    "rounded-lg bg-white text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100",
-    actionsOnly ? "px-4 py-2" : "w-full px-2.5 py-2 text-left",
-  );
+  const shortcuts = !pricingDemo ? [] : appOwner
+    ? [{ href: "/platform/pricing", label: "Pricing calculator" }]
+    : role === "owner" ? [
+      { href: "/account/pricing", label: "Subscription & pricing" },
+      { href: "/account/finance", label: "Financial Management" },
+    ] : [];
+  const accountLocation = pathname === "/platform/pricing" ? "Platform pricing"
+    : appOwner ? `Viewing ${ventureName}` : ventureName;
+  const accountAction = buttonVariants({ variant: "outline", size: "sm" });
 
   useEffect(() => {
     const restore = () => setPending(false);
@@ -65,49 +69,38 @@ export function SessionPanel({
 
   return (
     <div className="space-y-3">
-      <div className={actionsOnly ? "flex flex-wrap justify-center gap-3" : "space-y-3"}>
-        {appOwner && pricingDemo && (
-          <Link
-            href={pricingHref}
-            aria-current={viewingPricing ? "page" : undefined}
-            className={cn(
-              "block rounded-lg text-sm transition",
-              actionsOnly ? "px-4 py-2" : "px-2.5 py-2 text-left",
-              viewingPricing ? "bg-stone-950 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100",
-            )}
-          >
-            Pricing calculator
-          </Link>
+      <div className={actionsOnly ? "flex flex-wrap justify-center gap-2" : "space-y-2"}>
+        {shortcuts.length > 0 && (
+          <nav aria-label="Subscription tools" className={actionsOnly ? "flex flex-wrap gap-2" : "grid gap-1.5"}>
+            {shortcuts.map(({ href, label }) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={pathname === href ? "page" : undefined}
+                className={cn(buttonVariants({ variant: pathname === href ? "default" : "outline", size: "sm" }), !actionsOnly && "justify-start")}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
         )}
         {!actionsOnly && (
-          <div className="rounded-xl bg-stone-50/90 px-3 py-2.5 ring-1 ring-stone-200">
-            <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500">
-              {appOwner ? "App owner" : "Signed in"}
+          <section aria-label="Signed-in account" className="min-w-0 rounded-xl border bg-stone-50/90 px-3 py-2.5">
+            <p className="text-[11px] font-medium uppercase leading-4 tracking-[0.16em] text-stone-500">
+              {appOwner ? "App owner" : role}
             </p>
-            <p className="mt-1 text-sm font-medium text-stone-900">{persona}</p>
-            {!viewingPricing && <p className="text-xs text-stone-600">
-              {appOwner ? `Viewing ${ventureName}` : `${role} · ${ventureName}`}
-            </p>}
-          </div>
+            <p className="truncate text-sm font-medium leading-5 text-stone-900">{persona}</p>
+            <p className="truncate text-xs leading-4 text-stone-600">{accountLocation}</p>
+          </section>
         )}
-        {!actionsOnly && !appOwner && role === "owner" && pricingDemo && (
-          <div className="grid gap-2">
-            <Link href="/account/pricing" className={actionClassName}>Subscription & pricing</Link>
-            <Link href="/account/finance" className={actionClassName}>Financial Management</Link>
-          </div>
-        )}
-        {canChangePassword && (
-          <ChangePasswordDialog surface="desk" disabled={pending} className={actionClassName} />
-        )}
-
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void signOut()}
-          className={actionClassName}
-        >
-          Sign out
-        </button>
+        <div className={actionsOnly ? "flex flex-wrap justify-center gap-2" : "grid grid-cols-2 gap-2"}>
+          {canChangePassword && (
+            <ChangePasswordDialog surface="desk" disabled={pending} className={accountAction} />
+          )}
+          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void signOut()} className={actionsOnly ? undefined : "col-start-2"}>
+            Sign out
+          </Button>
+        </div>
       </div>
 
       {error ? (

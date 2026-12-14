@@ -6,9 +6,12 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { SessionPanel } from "@/components/shell/session-panel";
+import { DeskNavLinks } from "@/components/shell/desk-nav";
+import { buttonVariants } from "@/components/ui/button";
 import type { AppRole, RoleDefinition } from "@/lib/auth/roles";
 import { getAppOwnerDefinition, usesAppShell } from "@/lib/auth/roles";
 import { appOwnerViewVenture, type VentureKey } from "@/lib/auth/ventures";
+import { activeNavigationHref, navigationCurrent } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 export function AppShell({
@@ -39,6 +42,7 @@ export function AppShell({
     ? appOwnerViewVenture(pathname, venture, tenants.length === 1 ? tenants[0] : undefined)
     : venture;
   const definition = viewedVenture === venture ? sessionDefinition : getAppOwnerDefinition(viewedVenture);
+  const activeHref = activeNavigationHref(pathname, definition.nav);
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
@@ -50,19 +54,16 @@ export function AppShell({
               {appOwner ? "All ventures" : definition.ventureName}
             </p>
           </Link>
-          <nav className="mt-5 flex-1 space-y-1 overflow-y-auto">
+          <nav aria-label="Main navigation" className="mt-5 min-h-0 flex-1 space-y-1 overflow-y-auto">
             {definition.nav.map((item) => {
-              const pathOnly = item.href.split("?")[0];
-              const active =
-                pathOnly === "/dashboard"
-                  ? pathname.startsWith("/dashboard")
-                  : pathname === pathOnly || pathname.startsWith(`${pathOnly}/`);
+              const active = item.href === activeHref;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={navigationCurrent(pathname, item.href, activeHref)}
                   className={cn(
-                    "block rounded-xl px-3 py-2.5 transition",
+                    "block rounded-md px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     active ? "bg-stone-950 text-white" : "text-stone-700 hover:bg-stone-900/5",
                   )}
                 >
@@ -71,7 +72,7 @@ export function AppShell({
               );
             })}
           </nav>
-          <div className="mt-4 border-t border-stone-200 pt-4">
+          <div className="mt-4 shrink-0 border-t border-stone-200 pt-4">
             <SessionPanel
               role={role}
               appOwner={appOwner}
@@ -86,39 +87,19 @@ export function AppShell({
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 border-b border-stone-900/10 bg-white/85 px-4 py-3 backdrop-blur md:hidden">
             <div className="flex items-end justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-stone-500">
-                  {definition.ventureName}
+                  Stemworks
                 </p>
-                <p className="font-display text-xl leading-none text-stone-950">
-                  {definition.persona} · {definition.label}
+                <p className="truncate font-display text-xl leading-tight text-stone-950">
+                  {appOwner ? "All ventures" : definition.ventureName}
                 </p>
               </div>
-              <Link href={definition.homeHref} className="text-sm underline underline-offset-4">
+              <Link href={definition.homeHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 Home
               </Link>
             </div>
-            <nav className="mt-3 flex gap-1 overflow-x-auto pb-1">
-              {definition.nav.map((item) => {
-                const pathOnly = item.href.split("?")[0];
-                const active =
-                  pathOnly === "/dashboard"
-                    ? pathname.startsWith("/dashboard")
-                    : pathname === pathOnly || pathname.startsWith(`${pathOnly}/`);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "whitespace-nowrap rounded-full px-3 py-1.5 text-sm",
-                      active ? "bg-stone-950 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200",
-                    )}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
+            <DeskNavLinks label="Main navigation" className="mt-2" links={definition.nav} />
             <div className="mt-3">
               <SessionPanel
                 role={role}
