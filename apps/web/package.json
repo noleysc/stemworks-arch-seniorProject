@@ -10,6 +10,7 @@
     "db:push": "prisma db push",
     "postinstall": "node ./scripts/ensure-prisma-env.mjs && prisma generate && prisma generate --schema prisma/demo.prisma",
     "demo:setup": "node ./scripts/setup-pricing-demo.mjs",
+    "demo:dev": "node ./scripts/run-pricing-demo.mjs",
     "test": "node --env-file=.env --import tsx --test lib/*.test.ts lib/**/*.test.ts"
   },
   "dependencies": {

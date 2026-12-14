@@ -24,3 +24,28 @@ These provisional decisions are for the client review. The proposed catalog is e
 - A common payment reference identifies a payment across operational event types and simulated import. An import matches the existing payment instead of creating new money movement. Posted records are immutable and corrected with linked reversals. Financial changes and period controls are audited.
 - Opening balances use a selected opening date. Outstanding opening invoices represent AR exactly once: the opening entry excludes separately imported invoice receivables.
 - No live bank connections, payroll, tax estimates, or access to real accounting data in this demo.
+
+## Run locally
+
+The demo uses a separate Prisma schema and local Postgres database named `stemworks_pricing_demo`. The setup command installs database guards for balanced posting and append-only journal, audit, and catalog history. The demo commands use a second database, `stemworks_pricing_demo_shell`, for the existing desks. Hosted builds do not apply the demo schema.
+
+From `apps/web`, set `STEMWORKS_DEMO_DATABASE_URL` to the isolated database URL (for example, `postgresql://postgres@127.0.0.1:55439/stemworks_pricing_demo`). Use a local Postgres user that can create the two demo databases, or create those empty databases first. Then run:
+
+```text
+npm run demo:setup
+npm run demo:dev
+```
+
+`npm run demo:dev` listens on `http://localhost:43124`, enables the local demo personas, and disables live Stripe keys for that process. Use either:
+
+1. **Stemworks app owner**: sign in at `/login`. Open **Pricing calculator** beside the **Every venture** account controls or from **View venture** in a desk sidebar. At `/platform/pricing`, load the three sample configurations, edit/publish rates or availability, and record a manual quote.
+2. **Venture Owner**: choose a desk at `/login`, then select **Owner**. Open **Subscription & pricing** at `/account/pricing`. Load a configuration that includes Financial Management, preview the change, and activate it. Increase a location count to see proration. Remove a block or cancel, then choose **Simulate next renewal** to see when the change takes effect.
+3. **Financial Management**: open `/account/finance` and select **Grant myself finance administrator** for the demo account. Before posting activity, optionally use **Settings → Opening balances**. In **Transactions**, create an invoice for `10000` cents, record a `2500` partial payment and `7500` final payment, then refund part of an original receipt. To verify deduplication, submit **Invoice paid (same payment)** with the same payment reference, date, amount, and invoice but a different event identifier. Use **Overview** to compare January invoice recognition with February cash collection. Use **Journal** to post/reverse a manual entry or download the posted ledger CSV. In **Bank**, import a row referencing a payment and confirm the proposed match. In **Settings** change accounting periods or grant `demo:employee` the staff or viewer role; test that role by signing in to the **same** venture as Employee and opening `/account/finance`.
+
+Run calculator tests with `node --import tsx --test lib/demo/pricing.test.ts`. For the database integration test, point `STEMWORKS_DEMO_DATABASE_URL` at a separate schema in the isolated demo database (for example `?schema=integration_finance`), run `npm run demo:setup`, set `STEMWORKS_DEMO_TEST=true`, and run `node --import tsx --test lib/demo/finance.integration.test.ts`.
+
+## Demo limits
+
+- Only Financial Management unlocks a new application surface in this demo. Other configured blocks are included in quote and entitlement calculations, but existing operational desks are not retroactively paywalled and creating a billable venture does not generate a new legacy desk.
+- The source-event adapters are simulated. The initial ledger handles invoice and bill items, receipt/expense events, sales refunds, paid/unpaid reporting, and manually posted journals. The single simulated operating account supports same-amount payment matching, pending-to-posted imports, and statement reconciliation. There is no multicurrency, live payment settlement, automatic classification of unmatched bank transactions, automatic inventory costing, or expense/tax/discount allocation across invoice lines. Use a manual journal for other demo balancing scenarios; operational journals are corrected through their business workflow rather than edited or reversed in the general journal UI.
+- Reports cover the posted trial data, standard statements, net/gross margins and transaction drill-down. Payroll, tax estimates, forecasting, budgets, automated financial alerts, and configurable production accounting/posting rules are outside the demo. Fiscal/time-zone settings are saved for future use; the demo uses explicit calendar date filters and monthly period controls.

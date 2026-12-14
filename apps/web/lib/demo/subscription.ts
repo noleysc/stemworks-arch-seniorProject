@@ -2,6 +2,7 @@
 
 import type { DemoSubscription, Prisma } from "@/generated/demo-client";
 import { z } from "zod";
+import { seedChart } from "./chart";
 import {
   calculateQuote, catalogSchema, demoCatalog, financialBlock, hasBlock, intervalSchema, multiplyAndRound,
   ventureList, type Catalog, type PricedVenture, type VentureInput,
@@ -94,6 +95,7 @@ export async function ensureFinanceEntity(
   tx: Prisma.TransactionClient, key: string, name: string, catalog: Catalog, effective: PricedVenture[],
 ) {
   if (hasBlock(catalog, effective, financialBlock)) {
-    await tx.demoLegalEntity.upsert({ where: { accountKey: key }, create: { accountKey: key, name }, update: {} });
+    const entity = await tx.demoLegalEntity.upsert({ where: { accountKey: key }, create: { accountKey: key, name }, update: {} });
+    await seedChart(tx, entity.id);
   }
 }

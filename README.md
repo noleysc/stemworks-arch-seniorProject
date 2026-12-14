@@ -48,6 +48,7 @@ Pampered Soul business rules use `PublicError` from `apps/web/lib/experiences/er
 | [docs/architecture/modules.md](docs/architecture/modules.md) | Aggregates and ports |
 | [docs/architecture/dashboard.md](docs/architecture/dashboard.md) | Founder board zones |
 | [docs/architecture/security.md](docs/architecture/security.md) | Auth, RLS, secrets |
+| [docs/architecture/pricing-finance-demo.md](docs/architecture/pricing-finance-demo.md) | Provisional pricing and accounting rules, and how to test the isolated demo |
 | [docs/architecture/supabase.md](docs/architecture/supabase.md) | Hosted Postgres wiring |
 | [docs/architecture/vercel.md](docs/architecture/vercel.md) | Vercel Root Directory, env vars, deploy |
 | [docs/team/TODO.md](docs/team/TODO.md) | Nolan, Esmir, Ryan, Henry tasks |

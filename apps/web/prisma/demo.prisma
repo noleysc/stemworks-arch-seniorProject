@@ -87,6 +87,7 @@ model DemoLegalEntity {
   events      DemoFinancialEvent[]
   periods     DemoAccountingPeriod[]
   bankAccounts DemoBankAccount[]
+  statements  DemoBankStatement[]
   bank        DemoBankItem[]
   audit       DemoFinancialAudit[]
 }
@@ -218,6 +219,7 @@ model DemoBankAccount {
   key      String
   name     String
   items    DemoBankItem[]
+  statements DemoBankStatement[]
   @@id([entityId, key])
 }
 
@@ -232,6 +234,7 @@ model DemoBankItem {
   description    String
   date           DateTime               @db.Date
   amountCents    Int
+  status         String                 @default("posted")
   matchedPaymentId String?
   matchedPayment DemoAccountingPayment? @relation(fields: [entityId, matchedPaymentId], references: [entityId, id])
   matchedBy      String?
@@ -239,6 +242,19 @@ model DemoBankItem {
   @@id([entityId, id])
   @@unique([entityId, reference])
   @@unique([entityId, matchedPaymentId])
+}
+
+model DemoBankStatement {
+  entityId         String
+  entity           DemoLegalEntity @relation(fields: [entityId], references: [id])
+  accountKey       String
+  account          DemoBankAccount @relation(fields: [entityId, accountKey], references: [entityId, key])
+  endingDate       DateTime @db.Date
+  endingCents      Int
+  adjustedLedgerCents Int
+  actor            String
+  createdAt        DateTime @default(now())
+  @@id([entityId, accountKey, endingDate])
 }
 
 model DemoFinancialAudit {

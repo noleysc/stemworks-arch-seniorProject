@@ -10,3 +10,4 @@ supabase/.temp
 # Vercel CLI link state
 .vercel
 /apps/web/generated/demo-client/
+/apps/web/.next-pricing-demo/

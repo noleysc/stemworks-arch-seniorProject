@@ -41,8 +41,11 @@ async function advance(
   const expired = proposed.length === 0;
   const manual = !expired && calculateQuote(published.rules, proposed).manualQuote;
   const interval = intervalSchema.parse(manual ? subscription.interval : subscription.pendingInterval ?? subscription.interval);
-  const selected = manual ? effective : proposed;
   const catalog = manual ? await getCatalog(tx, subscription.catalogVersion) : published;
+  const available = new Set(catalog.rules.blocks.filter((block) => block.available).map((block) => block.key));
+  const selected = manual ? effective : proposed.map((venture) => ({
+    ...venture, blocks: venture.blocks.filter((block) => available.has(block)),
+  }));
   let start = subscription.periodEnd;
   let end = nextPeriod(start, interval);
   while (!expired && end <= now) {

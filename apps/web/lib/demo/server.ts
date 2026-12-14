@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { Prisma, PrismaClient } from "@/generated/demo-client";
-import { getDemoSession, readSessionFromRequest, type DemoSessionState } from "@/lib/auth/session";
+import { readSessionFromRequest, type DemoSessionState } from "@/lib/auth/session";
 import { getVenture } from "@/lib/auth/ventures";
 import { ZodError } from "zod";
 
@@ -57,10 +57,6 @@ export function accountName(session: DemoSessionState) {
   return getVenture(session.activeVenture).name;
 }
 
-export function demoPageSession() {
-  return getDemoSession();
-}
-
 export async function demoEndpoint<T>(
   request: Request,
   handler: (session: DemoSessionState) => Promise<T>,
@@ -77,7 +73,12 @@ export async function demoEndpoint<T>(
     return Response.json(await handler(session), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof ZodError) return publicError(error.issues[0]?.message ?? "Invalid input.", 400);
-    if (error instanceof DemoError) return publicError(error.message, error.status);
+    if (error instanceof DemoError) {
+      if (error.status === 401 || error.status === 403) {
+        console.warn("Demo authorization denied", request.method, error.status);
+      }
+      return publicError(error.message, error.status);
+    }
     if (error instanceof SyntaxError) return publicError("Send a valid JSON request.", 400);
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return publicError("That identifier is already in use.", 409);
