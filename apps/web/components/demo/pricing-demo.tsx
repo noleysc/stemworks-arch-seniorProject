@@ -33,6 +33,11 @@ function initialSelection(view: PricingView) {
   return pricingExamples[0].ventures.map((venture) => ({ ...venture, name: view.name ?? venture.name }));
 }
 
+function dollarsToCents(value: string) {
+  const [dollars, fraction = ""] = value.trim().replace(/^\$/, "").split(".");
+  return Number(`${dollars}${fraction.padEnd(2, "0")}`);
+}
+
 export function PricingDemo({ platform }: { platform: boolean }) {
   const url = `/api/v1/demo-pricing/${platform ? "platform" : "account"}`;
   const [view, setView] = useState<PricingView>();
@@ -107,7 +112,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
     if (!view) return;
     await run(async () => {
       const { quote } = await postJson<{ quote: NonNullable<PricingView["manualQuotes"]>[number] }>(url, {
-        action: "manualQuote", accountName: form.get("accountName"), amountCents: Number(form.get("amountCents")),
+        action: "manualQuote", accountName: form.get("accountName"), amountCents: dollarsToCents(String(form.get("amountDollars"))),
         notes: form.get("notes"), interval: form.get("interval"),
       });
       setView({ ...view, manualQuotes: [quote, ...(view.manualQuotes ?? [])] });
@@ -230,7 +235,21 @@ export function PricingDemo({ platform }: { platform: boolean }) {
               <h2 className="text-lg font-semibold">Manual negotiated quotes</h2>
               <form onSubmit={saveManualQuote} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Customer account name"><input className={input} name="accountName" maxLength={120} required /></Field>
-                <Field label="Negotiated price (USD cents)"><input className={input} name="amountCents" type="number" min={1} required /></Field>
+                <Field label="Negotiated price (USD)">
+                  <div className="relative">
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-stone-500">$</span>
+                    <input
+                      className={`${input} pl-5`}
+                      name="amountDollars"
+                      type="text"
+                      inputMode="decimal"
+                      pattern={String.raw`\$?([0-9]+(\.[0-9]{0,2})?|\.[0-9]{1,2})`}
+                      placeholder="0.00"
+                      title="Enter a dollar amount with up to two decimal places."
+                      required
+                    />
+                  </div>
+                </Field>
                 <Field label="Interval"><select className={input} name="interval"><option value="monthly">Monthly</option><option value="annual">Annual</option></select></Field>
                 <Field label="Terms or notes"><input className={input} name="notes" maxLength={1000} required /></Field>
                 <button className={primary} type="submit">Save manual quote</button>
@@ -240,6 +259,32 @@ export function PricingDemo({ platform }: { platform: boolean }) {
           </>}
         </fieldset>
       )}
+    </div>
+  );
+}
+
+function CatalogRateField({ label, cents, onChange }: { label: string; cents: number; onChange: (cents: number) => void }) {
+  const [draft, setDraft] = useState<string>();
+  const digits = String(cents).padStart(3, "0");
+  const displayed = `${digits.slice(0, -2)}.${digits.slice(-2)}`;
+  return (
+    <div className="relative">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-stone-500">$</span>
+      <input
+        className={`${input} pl-5`}
+        aria-label={label}
+        type="text"
+        inputMode="decimal"
+        value={draft ?? displayed}
+        onChange={(event) => {
+          const value = event.target.value.trim().replace(/^\$/, "");
+          if (!/^\d{0,6}(\.\d{0,2})?$/.test(value)) return;
+          setDraft(value);
+          if (!/\d/.test(value)) return;
+          onChange(dollarsToCents(value));
+        }}
+        onBlur={() => setDraft(undefined)}
+      />
     </div>
   );
 }
@@ -271,22 +316,35 @@ function CatalogEditor({ rules, setRules, publish, version }: {
   }
   return <section className={panel}>
     <h2 className="text-lg font-semibold">Demo catalog administration</h2>
-    <p className="text-sm text-stone-600">Editing a draft. Publish creates a new version; existing subscribed accounts keep their rates through renewal. All rates are monthly USD cents.</p>
+    <p className="text-sm text-stone-600">Editing a draft. Publish creates a new version; existing subscribed accounts keep their rates through renewal. All rates are monthly U.S. dollar amounts.</p>
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[650px] text-left text-sm">
-        <thead><tr><th>Charge</th>{sizeLabels.map((size) => <th key={size}>{size}</th>)}<th>Available</th><th>Shareable</th></tr></thead>
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <thead>
+          <tr>
+            <th className="pb-2 pr-3">Charge</th>
+            {sizeLabels.map((size) => <th key={size} className="whitespace-nowrap px-2 pb-2">{size}</th>)}
+            <th className="px-3 pb-2 text-center">Available</th>
+            <th className="px-3 pb-2 text-center">Shareable</th>
+          </tr>
+        </thead>
         <tbody>
           {([["account", "Account infrastructure"], ["venture", "Venture base"], ["location", "Additional location"]] as const).map(([key, label]) =>
             <tr key={key}><th className="pr-3">{label}</th>{rules[key].map((value, index) =>
-              <td key={index} className="p-1"><input className={input} aria-label={`${label} ${sizeLabels[index]}`} type="number" min={0} value={value} onChange={(e) => setRules({ ...rules, [key]: setRate(rules[key], index, Number(e.target.value)) })} /></td>)}</tr>)}
+              <td key={index} className="px-2 py-1">
+                <CatalogRateField label={`${label} ${sizeLabels[index]}`} cents={value} onChange={(cents) =>
+                  setRules({ ...rules, [key]: setRate(rules[key], index, cents) })} />
+              </td>)}</tr>)}
           {rules.blocks.map((block, position) => {
             function edit(change: Partial<typeof block>) {
               setRules({ ...rules, blocks: rules.blocks.map((item, index) => index === position ? { ...item, ...change } : item) });
             }
             return <tr key={block.key}><th className="pr-3">{block.label}</th>
-              {block.rates.map((value, index) => <td key={index} className="p-1"><input className={input} aria-label={`${block.label} ${sizeLabels[index]}`} type="number" min={0} value={value} onChange={(e) => edit({ rates: setRate(block.rates, index, Number(e.target.value)) })} /></td>)}
-              <td><input type="checkbox" aria-label={`${block.label} available`} checked={block.available} onChange={(e) => edit({ available: e.target.checked })} /></td>
-              <td><input type="checkbox" aria-label={`${block.label} shareable`} checked={block.shareable} onChange={(e) => edit({ shareable: e.target.checked })} /></td>
+              {block.rates.map((value, index) => <td key={index} className="px-2 py-1">
+                <CatalogRateField label={`${block.label} ${sizeLabels[index]}`} cents={value} onChange={(cents) =>
+                  edit({ rates: setRate(block.rates, index, cents) })} />
+              </td>)}
+              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} available`} checked={block.available} onChange={(e) => edit({ available: e.target.checked })} /></td>
+              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} shareable`} checked={block.shareable} onChange={(e) => edit({ shareable: e.target.checked })} /></td>
             </tr>;
           })}
         </tbody>
