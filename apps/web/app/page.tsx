@@ -23,7 +23,6 @@ export default function RootPage() {
           <div className="mt-8 border-t border-stone-200 pt-6">
             <SessionPanel
               role={session.role}
-              venture={session.activeVenture}
               appOwner
               actionsOnly
               pricingDemo={Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL)}

@@ -10,9 +10,12 @@ import {
   type PricedVenture, type VentureInput,
 } from "@/lib/demo/pricing";
 import { priceConfiguration, type previewConfiguration } from "@/lib/demo/subscription";
+import { CatalogDescription, chargeDescriptions, describeTier } from "./catalog-description";
 import { button, Field, input, money, panel, postJson, primary } from "./demo-ui";
 
 type Version = { version: number; rules: Catalog };
+type VersionRecord = { version: number; actor: string; createdAt: string | null; restoredFromVersion: number | null };
+type CatalogChange = { action: "publish"; rules: Catalog } | { action: "restore"; sourceVersion: number };
 type Estimate = ReturnType<typeof calculateQuote>;
 type Preview = ReturnType<typeof previewConfiguration> & { renewalQuote: Estimate };
 type Subscription = {
@@ -23,6 +26,7 @@ type PricingView = {
   catalog: Version; renewalCatalog?: Version; name?: string; now?: string;
   subscription?: Subscription | null; financeAccess?: string; preview?: Preview;
   manualQuotes?: { id: string; accountName: string; amountCents: number; interval: Interval; notes: string }[];
+  history?: VersionRecord[];
 };
 
 function initialSelection(view: PricingView) {
@@ -41,7 +45,8 @@ function dollarsToCents(value: string) {
 export function PricingDemo({ platform }: { platform: boolean }) {
   const url = `/api/v1/demo-pricing/${platform ? "platform" : "account"}`;
   const [view, setView] = useState<PricingView>();
-  const [rules, setRules] = useState<Catalog>();
+  const [draftRules, setRules] = useState<Catalog>();
+  const [historyPreview, setHistoryPreview] = useState<Version>();
   const [ventures, setVentures] = useState<VentureInput[]>([]);
   const [interval, setInterval] = useState<Interval>("monthly");
   const [busy, setBusy] = useState(false);
@@ -96,13 +101,27 @@ export function PricingDemo({ platform }: { platform: boolean }) {
     });
   }
 
-  async function publish(published: Catalog) {
+  async function previewVersion(version: number) {
+    if (version === view?.catalog.version) {
+      setHistoryPreview(undefined);
+      return;
+    }
+    await run(async () => {
+      const { catalog } = await requestJson<{ catalog: Version }>(`${url}?version=${version}`, {}, "Could not load this catalog version.");
+      setHistoryPreview(catalog);
+    });
+  }
+
+  async function updateCatalog(change: CatalogChange) {
     if (!view) return;
     await run(async () => {
-      const { catalog } = await postJson<{ catalog: Version }>(url, { action: "publish", rules: published, version: view.catalog.version });
-      setView({ ...view, catalog });
+      const { catalog, history } = await postJson<{ catalog: Version; history: VersionRecord[] }>(url, { ...change, version: view.catalog.version });
+      setView({ ...view, catalog, history });
       setRules(catalog.rules);
-      setNotice(`Published demo catalog version ${catalog.version}.`);
+      setHistoryPreview(undefined);
+      setNotice(change.action === "restore"
+        ? `Restored catalog v${change.sourceVersion} as v${catalog.version}.`
+        : `Published demo catalog version ${catalog.version}.`);
     });
   }
 
@@ -121,6 +140,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
   }
 
   const subscription = view?.subscription;
+  const rules = historyPreview?.rules ?? draftRules;
   const active = subscription?.status === "active";
   const cancelled = active && subscription.pendingInterval && !subscription.pending.length;
   const estimate = rules && calculateQuote(rules, priceConfiguration(
@@ -138,7 +158,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
       </header>
       {feedback}
       {!view || !rules || !estimate ? (!error && <p>Loading pricing…</p>) : (
-        <fieldset disabled={busy} className="space-y-5">
+        <fieldset disabled={busy} className="min-w-0 space-y-5">
           <section className={panel}>
             <h2 className="text-lg font-semibold">Venture configuration</h2>
             <p className="text-sm text-stone-600">Unlimited users. Basic contacts, dashboards and access management are included.</p>
@@ -192,7 +212,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
           </section>
           <section className={panel}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Itemized quote · catalog v{view.catalog.version}</h2>
+              <h2 className="text-lg font-semibold">Itemized quote · catalog v{historyPreview?.version ?? view.catalog.version}{historyPreview ? " preview" : ""}</h2>
               <button type="button" className={`${button} print:hidden`} onClick={() => window.print()}>Print breakdown</button>
             </div>
             <ul className="divide-y text-sm">
@@ -230,7 +250,16 @@ export function PricingDemo({ platform }: { platform: boolean }) {
             </div>
           </section>}
           {platform && <>
-            <CatalogEditor rules={rules} setRules={setRules} publish={publish} version={view.catalog.version} />
+            <CatalogEditor
+              key={view.catalog.version}
+              rules={rules}
+              setRules={setRules}
+              updateCatalog={updateCatalog}
+              version={view.catalog.version}
+              history={view.history ?? []}
+              historyPreview={historyPreview}
+              previewVersion={previewVersion}
+            />
             <section className={panel}>
               <h2 className="text-lg font-semibold">Manual negotiated quotes</h2>
               <form onSubmit={saveManualQuote} className="grid gap-3 sm:grid-cols-2">
@@ -263,7 +292,9 @@ export function PricingDemo({ platform }: { platform: boolean }) {
   );
 }
 
-function CatalogRateField({ label, cents, onChange }: { label: string; cents: number; onChange: (cents: number) => void }) {
+function CatalogRateField({ label, cents, onChange, readOnly }: {
+  label: string; cents: number; onChange: (cents: number) => void; readOnly: boolean;
+}) {
   const [draft, setDraft] = useState<string>();
   const digits = String(cents).padStart(3, "0");
   const displayed = `${digits.slice(0, -2)}.${digits.slice(-2)}`;
@@ -275,6 +306,7 @@ function CatalogRateField({ label, cents, onChange }: { label: string; cents: nu
         aria-label={label}
         type="text"
         inputMode="decimal"
+        readOnly={readOnly}
         value={draft ?? displayed}
         onChange={(event) => {
           const value = event.target.value.trim().replace(/^\$/, "");
@@ -289,11 +321,14 @@ function CatalogRateField({ label, cents, onChange }: { label: string; cents: nu
   );
 }
 
-function CatalogEditor({ rules, setRules, publish, version }: {
-  rules: Catalog; setRules: (rules: Catalog) => void; publish: (rules: Catalog) => Promise<void>; version: number;
+function CatalogEditor({ rules, setRules, updateCatalog, version, history, historyPreview, previewVersion }: {
+  rules: Catalog; setRules: (rules: Catalog) => void; updateCatalog: (change: CatalogChange) => Promise<void>; version: number;
+  history: VersionRecord[]; historyPreview: Version | undefined; previewVersion: (version: number) => Promise<void>;
 }) {
   const [advanced, setAdvanced] = useState("");
   const [advancedError, setAdvancedError] = useState("");
+  const [confirmRestore, setConfirmRestore] = useState<number | null>(null);
+  const readOnly = Boolean(historyPreview);
   const setRate = (rates: Catalog["account"], index: number, value: number) => {
     const next = [...rates] as Catalog["account"];
     next[index] = value;
@@ -316,41 +351,85 @@ function CatalogEditor({ rules, setRules, publish, version }: {
   }
   return <section className={panel}>
     <h2 className="text-lg font-semibold">Demo catalog administration</h2>
-    <p className="text-sm text-stone-600">Editing a draft. Publish creates a new version; existing subscribed accounts keep their rates through renewal. All rates are monthly U.S. dollar amounts.</p>
+    <div className="space-y-2 rounded-xl border p-3">
+      <h3 className="font-semibold">Version history</h3>
+      <Field label="Preview a catalog version">
+        <select className={`${input} max-w-lg`} value={historyPreview?.version ?? version} onChange={(event) => {
+          setConfirmRestore(null);
+          void previewVersion(Number(event.target.value));
+        }}>
+          {history.map((item) => <option key={item.version} value={item.version}>
+            v{item.version}{item.version === version ? " (live)" : ""} — {item.actor}
+            {item.createdAt ? ` · ${new Date(item.createdAt).toLocaleString()}` : ""}
+            {item.restoredFromVersion !== null ? ` · restored from v${item.restoredFromVersion}` : ""}
+          </option>)}
+        </select>
+      </Field>
+      {historyPreview && <div className="space-y-2">
+        <p className="text-sm" role="status">Previewing v{historyPreview.version}. Catalog v{version} is still live.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={() => {
+            setConfirmRestore(null);
+            void previewVersion(version);
+          }}>Back to draft</button>
+          {confirmRestore !== historyPreview.version && <button type="button" className={button} onClick={() =>
+            setConfirmRestore(historyPreview.version)}>Restore as new version</button>}
+        </div>
+        {confirmRestore === historyPreview.version && <div className="space-y-2 rounded-lg border p-3">
+          <p className="text-sm">Publish v{historyPreview.version} as v{version + 1}? New quotes will use the restored rules. Active subscriptions keep their rates until renewal. Any unsaved draft edits will be replaced.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button} onClick={() => setConfirmRestore(null)}>Cancel restore</button>
+            <button type="button" className={primary} onClick={() =>
+              void updateCatalog({ action: "restore", sourceVersion: historyPreview.version })}>Confirm restore</button>
+          </div>
+        </div>}
+      </div>}
+    </div>
+    <p className="text-sm text-stone-600">
+      {readOnly ? "Viewing a published version. " : "Editing a draft. Publish creates a new version; existing subscribed accounts keep their rates through renewal. "}
+      All rates are monthly U.S. dollar amounts.
+    </p>
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-sm">
         <thead>
           <tr>
-            <th className="pb-2 pr-3">Charge</th>
-            {sizeLabels.map((size) => <th key={size} className="whitespace-nowrap px-2 pb-2">{size}</th>)}
-            <th className="px-3 pb-2 text-center">Available</th>
-            <th className="px-3 pb-2 text-center">Shareable</th>
+            <th scope="col" className="pb-2 pr-3"><CatalogDescription text="The account, venture, location, or feature being priced.">Charge</CatalogDescription></th>
+            {sizeLabels.map((size, index) => <th scope="col" key={size} className="whitespace-nowrap px-2 pb-2">
+              <CatalogDescription text={describeTier(rules.thresholds, index)}>{size}</CatalogDescription>
+            </th>)}
+            <th scope="col" className="px-3 pb-2 text-center"><CatalogDescription text="When checked, customers can select this block in this catalog.">Available</CatalogDescription></th>
+            <th scope="col" className="px-3 pb-2 text-center"><CatalogDescription text="When checked, participating ventures share one charge at the highest participating tier. Otherwise, each participating venture is charged separately.">Shareable</CatalogDescription></th>
           </tr>
         </thead>
         <tbody>
           {([["account", "Account infrastructure"], ["venture", "Venture base"], ["location", "Additional location"]] as const).map(([key, label]) =>
-            <tr key={key}><th className="pr-3">{label}</th>{rules[key].map((value, index) =>
+            <tr key={key}><th scope="row" className="pr-3">
+              <CatalogDescription text={key === "location" ? `A monthly charge for each operational location beyond the ${rules.includedLocations} included per venture.` : chargeDescriptions[key]}>{label}</CatalogDescription>
+            </th>{rules[key].map((value, index) =>
               <td key={index} className="px-2 py-1">
-                <CatalogRateField label={`${label} ${sizeLabels[index]}`} cents={value} onChange={(cents) =>
+                <CatalogRateField label={`${label} ${sizeLabels[index]}`} cents={value} readOnly={readOnly} onChange={(cents) =>
                   setRules({ ...rules, [key]: setRate(rules[key], index, cents) })} />
               </td>)}</tr>)}
           {rules.blocks.map((block, position) => {
+            const description = Object.hasOwn(chargeDescriptions, block.key) ? chargeDescriptions[block.key] : undefined;
             function edit(change: Partial<typeof block>) {
               setRules({ ...rules, blocks: rules.blocks.map((item, index) => index === position ? { ...item, ...change } : item) });
             }
-            return <tr key={block.key}><th className="pr-3">{block.label}</th>
+            return <tr key={block.key}><th scope="row" className="pr-3">
+              <CatalogDescription text={description ?? "An optional operational capability for ventures that select it."}>{block.label}</CatalogDescription>
+            </th>
               {block.rates.map((value, index) => <td key={index} className="px-2 py-1">
-                <CatalogRateField label={`${block.label} ${sizeLabels[index]}`} cents={value} onChange={(cents) =>
+                <CatalogRateField label={`${block.label} ${sizeLabels[index]}`} cents={value} readOnly={readOnly} onChange={(cents) =>
                   edit({ rates: setRate(block.rates, index, cents) })} />
               </td>)}
-              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} available`} checked={block.available} onChange={(e) => edit({ available: e.target.checked })} /></td>
-              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} shareable`} checked={block.shareable} onChange={(e) => edit({ shareable: e.target.checked })} /></td>
+              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} available`} checked={block.available} disabled={readOnly} onChange={(e) => edit({ available: e.target.checked })} /></td>
+              <td className="px-3 text-center"><input type="checkbox" aria-label={`${block.label} shareable`} checked={block.shareable} disabled={readOnly} onChange={(e) => edit({ shareable: e.target.checked })} /></td>
             </tr>;
           })}
         </tbody>
       </table>
     </div>
-    <details className="text-sm">
+    {!readOnly && <><details className="text-sm">
       <summary className="cursor-pointer">Advanced catalog rules</summary>
       <form className="mt-2 space-y-2" onSubmit={loadRules}>
         <button type="button" className={button} onClick={() => {
@@ -362,6 +441,6 @@ function CatalogEditor({ rules, setRules, publish, version }: {
         <button type="submit" className={button}>Apply advanced rules to draft</button>
       </form>
     </details>
-    <button className={primary} type="button" onClick={() => void publish(rules)}>Publish catalog v{version + 1}</button>
+    <button className={primary} type="button" onClick={() => void updateCatalog({ action: "publish", rules })}>Publish catalog v{version + 1}</button></>}
   </section>;
 }

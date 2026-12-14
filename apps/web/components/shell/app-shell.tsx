@@ -74,8 +74,6 @@ export function AppShell({
           <div className="mt-4 border-t border-stone-200 pt-4">
             <SessionPanel
               role={role}
-              venture={venture}
-              viewedVenture={viewedVenture}
               appOwner={appOwner}
               pricingDemo={pricingDemo}
               canChangePassword={canChangePassword}
@@ -124,8 +122,6 @@ export function AppShell({
             <div className="mt-3">
               <SessionPanel
                 role={role}
-                venture={venture}
-                viewedVenture={viewedVenture}
                 appOwner={appOwner}
                 pricingDemo={pricingDemo}
                 canChangePassword={canChangePassword}

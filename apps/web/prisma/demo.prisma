@@ -10,10 +10,11 @@ datasource db {
 
 // Demo pricing and finance are accessed only through the isolated demo datasource.
 model DemoPricingCatalog {
-  version   Int      @id
-  rules     Json
-  actor     String
-  createdAt DateTime @default(now())
+  version             Int      @id
+  rules               Json
+  actor               String
+  createdAt           DateTime @default(now())
+  restoredFromVersion Int?
 }
 
 model DemoCommercialAccount {
