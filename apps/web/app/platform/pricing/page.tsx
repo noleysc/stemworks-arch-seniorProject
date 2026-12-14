@@ -3,10 +3,11 @@
 import { notFound, redirect } from "next/navigation";
 import { PricingDemo } from "@/components/demo/pricing-demo";
 import { getDemoSession } from "@/lib/auth/session";
-import { demoEnabled } from "@/lib/demo/server";
+import { hasPricingFinanceSession, pricingFinanceEnabled } from "@/lib/demo/server";
 
 export default function PlatformPricingPage() {
-  if (!demoEnabled()) notFound();
-  if (!getDemoSession().appOwner) redirect("/login");
+  if (!pricingFinanceEnabled()) notFound();
+  const session = getDemoSession();
+  if (!hasPricingFinanceSession(session) || !session.appOwner) redirect("/login");
   return <PricingDemo platform />;
 }

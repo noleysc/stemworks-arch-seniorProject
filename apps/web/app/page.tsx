@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { AppOwnerHub } from "@/components/shell/app-owner-hub";
 import { SessionPanel } from "@/components/shell/session-panel";
+import { hasPricingFinanceSession, pricingFinanceEnabled } from "@/lib/demo/server";
 import { getDemoSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default function RootPage() {
               role={session.role}
               appOwner
               actionsOnly
-              pricingDemo={Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL)}
+              pricingFinance={pricingFinanceEnabled() && hasPricingFinanceSession(session)}
               hasPasswordAccount={Boolean(session.staffEmail)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}

@@ -19,7 +19,7 @@ export function AppShell({
   venture,
   definition: sessionDefinition,
   appOwner,
-  pricingDemo,
+  pricingFinance,
   hasPasswordAccount,
   children,
 }: {
@@ -27,7 +27,7 @@ export function AppShell({
   venture: VentureKey;
   definition: RoleDefinition;
   appOwner: boolean;
-  pricingDemo?: boolean;
+  pricingFinance?: boolean;
   hasPasswordAccount: boolean;
   children: React.ReactNode;
 }) {
@@ -76,7 +76,7 @@ export function AppShell({
             <SessionPanel
               role={role}
               appOwner={appOwner}
-              pricingDemo={pricingDemo}
+              pricingFinance={pricingFinance}
               hasPasswordAccount={hasPasswordAccount}
               persona={definition.persona}
               ventureName={definition.ventureName}
@@ -104,7 +104,7 @@ export function AppShell({
               <SessionPanel
                 role={role}
                 appOwner={appOwner}
-                pricingDemo={pricingDemo}
+                pricingFinance={pricingFinance}
                 hasPasswordAccount={hasPasswordAccount}
                 persona={definition.persona}
                 ventureName={definition.ventureName}

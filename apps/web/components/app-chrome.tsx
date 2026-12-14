@@ -2,6 +2,7 @@
 
 import { AppShell } from "@/components/shell/app-shell";
 import { getDemoSession } from "@/lib/auth/session";
+import { hasPricingFinanceSession, pricingFinanceEnabled } from "@/lib/demo/server";
 
 export function AppChrome({ children }: { children: React.ReactNode }) {
   const session = getDemoSession();
@@ -14,7 +15,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       venture={session.activeVenture}
       definition={session.definition}
       appOwner={session.appOwner}
-      pricingDemo={Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL)}
+      pricingFinance={pricingFinanceEnabled() && hasPricingFinanceSession(session)}
       hasPasswordAccount={Boolean(session.staffEmail)}
     >
       {children}

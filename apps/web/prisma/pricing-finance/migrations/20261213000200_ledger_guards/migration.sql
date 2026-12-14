@@ -1,5 +1,7 @@
--- The isolated demo uses the same hard posting invariants whether invoked from the UI or an API.
-CREATE OR REPLACE FUNCTION demo_guard_journal_entry() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Enforce posting invariants regardless of whether writes originate in the UI or API.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION demo_guard_journal_entry() RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE
   line_count integer;
   difference bigint;
@@ -29,7 +31,7 @@ CREATE OR REPLACE TRIGGER demo_guard_journal_entry
 BEFORE INSERT OR UPDATE OR DELETE ON "DemoJournalEntry"
 FOR EACH ROW EXECUTE FUNCTION demo_guard_journal_entry();
 
-CREATE OR REPLACE FUNCTION demo_guard_journal_line() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION demo_guard_journal_line() RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
   IF TG_OP <> 'INSERT' AND EXISTS (SELECT 1 FROM "DemoJournalEntry"
     WHERE "entityId" = OLD."entityId" AND id = OLD."entryId" AND status = 'posted') THEN
@@ -64,3 +66,5 @@ FOR EACH ROW EXECUTE FUNCTION demo_guard_history();
 CREATE OR REPLACE TRIGGER demo_guard_pricing_catalog
 BEFORE UPDATE OR DELETE ON "DemoPricingCatalog"
 FOR EACH ROW EXECUTE FUNCTION demo_guard_history();
+
+COMMIT;

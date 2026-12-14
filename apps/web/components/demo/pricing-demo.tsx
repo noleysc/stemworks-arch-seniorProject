@@ -174,7 +174,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
     <div className="space-y-5">
       <PageHeader
         title={platform ? "Pricing calculator" : "Subscription & pricing"}
-        eyebrow="Isolated demo · no real charges"
+        eyebrow="Simulated billing · no real charges"
         description={platform ? "Manage platform rates and preview customer configurations." : view?.name}
       />
       {feedback}

@@ -122,7 +122,7 @@ export function FinanceDemo({ accountOwner }: { accountOwner: boolean }) {
     <div className="space-y-5">
       <PageHeader
         title="Financial Management"
-        eyebrow="Isolated demo · USD · simulated bank"
+        eyebrow="USD · simulated bank activity"
         description={data && `${data.overview.entity.name} · finance ${data.overview.role}${data.overview.historical ? " · historical read-only access" : ""}`}
         actions={accountOwner && <Link className={button} href="/account/pricing">Back to subscription & pricing</Link>}
       />

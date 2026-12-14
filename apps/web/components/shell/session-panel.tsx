@@ -15,7 +15,7 @@ export function SessionPanel({
   role,
   appOwner,
   actionsOnly = false,
-  pricingDemo = false,
+  pricingFinance = false,
   hasPasswordAccount,
   persona,
   ventureName,
@@ -23,7 +23,7 @@ export function SessionPanel({
   role: AppRole;
   appOwner: boolean;
   actionsOnly?: boolean;
-  pricingDemo?: boolean;
+  pricingFinance?: boolean;
   hasPasswordAccount: boolean;
   persona: string;
   ventureName: string;
@@ -31,7 +31,7 @@ export function SessionPanel({
   const pathname = usePathname();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const shortcuts = !pricingDemo ? [] : appOwner
+  const shortcuts = !pricingFinance ? [] : appOwner
     ? [{ href: "/platform/pricing", label: "Pricing calculator" }]
     : role === "owner" ? [
       { href: "/account/pricing", label: "Subscription & pricing" },

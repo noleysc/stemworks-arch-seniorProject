@@ -53,7 +53,7 @@ if (isHostedBuild) {
 }
 
 run(prisma, ["generate"]);
-run(prisma, ["generate", "--schema", "prisma/demo.prisma"]);
+run(prisma, ["generate", "--schema", "prisma/pricing-finance/schema.prisma"]);
 
 // Hosted builds have real DATABASE_URL / DIRECT_URL; sync schema before Next build.
 if (isHostedBuild) {

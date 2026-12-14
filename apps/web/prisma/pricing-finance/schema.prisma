@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../generated/demo-client"
+  output   = "../../generated/demo-client"
 }
 
 datasource db {
@@ -8,7 +8,7 @@ datasource db {
   url      = env("STEMWORKS_DEMO_DATABASE_URL")
 }
 
-// Demo pricing and finance are accessed only through the isolated demo datasource.
+// Local and hosted pricing and finance use a datasource separate from the existing desks.
 model DemoPricingCatalog {
   version             Int      @id
   rules               Json

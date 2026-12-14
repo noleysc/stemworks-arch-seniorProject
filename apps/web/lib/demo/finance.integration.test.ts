@@ -19,6 +19,7 @@ const testEnabled = process.env.STEMWORKS_DEMO_TEST === "true";
 const testSchema = process.env.STEMWORKS_DEMO_DATABASE_URL && new URL(process.env.STEMWORKS_DEMO_DATABASE_URL).searchParams.get("schema");
 
 test("financial demo: isolation, opening, deduplication, cash/accrual, reconciliation and immutable closed periods", { skip: !testEnabled }, async () => {
+  assert.notEqual(process.env.STEMWORKS_PRICING_FINANCE_ENABLED, "true", "Use the isolated demo database for these tests.");
   assert.match(testSchema || "", /^integration_[a-z0-9_]+$/);
   // Synthetic session keys avoid colliding across test runs in the same isolated schema.
   const key = `a-${randomUUID()}`;
