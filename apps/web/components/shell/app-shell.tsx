@@ -3,18 +3,18 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { SessionPanel } from "@/components/shell/session-panel";
 import type { AppRole, RoleDefinition } from "@/lib/auth/roles";
-import { usesAppShell } from "@/lib/auth/roles";
-import type { VentureKey } from "@/lib/auth/ventures";
+import { getAppOwnerDefinition, usesAppShell } from "@/lib/auth/roles";
+import { appOwnerViewVenture, type VentureKey } from "@/lib/auth/ventures";
 import { cn } from "@/lib/utils";
 
 export function AppShell({
   role,
   venture,
-  definition,
+  definition: sessionDefinition,
   appOwner,
   canChangePassword,
   children,
@@ -27,10 +27,16 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const tenants = useSearchParams().getAll("tenant");
 
   if (!usesAppShell(pathname)) {
     return <>{children}</>;
   }
+
+  const viewedVenture = appOwner
+    ? appOwnerViewVenture(pathname, venture, tenants.length === 1 ? tenants[0] : undefined)
+    : venture;
+  const definition = viewedVenture === venture ? sessionDefinition : getAppOwnerDefinition(viewedVenture);
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
@@ -67,6 +73,7 @@ export function AppShell({
             <SessionPanel
               role={role}
               venture={venture}
+              viewedVenture={viewedVenture}
               appOwner={appOwner}
               canChangePassword={canChangePassword}
               persona={definition.persona}
@@ -115,6 +122,7 @@ export function AppShell({
               <SessionPanel
                 role={role}
                 venture={venture}
+                viewedVenture={viewedVenture}
                 appOwner={appOwner}
                 canChangePassword={canChangePassword}
                 persona={definition.persona}

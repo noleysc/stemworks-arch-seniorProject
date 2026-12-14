@@ -225,7 +225,7 @@ export function getAppOwnerDefinition(venture: VentureKey = DEFAULT_VENTURE): Ro
     nav: [
       { href: "/", label: "All desks", description: "Pick any venture" },
       ...desks,
-      { href: meta.dashboardHref, label: "Command board", description: `${meta.shortName} money + attention` },
+      { href: meta.dashboardHref, label: `${meta.shortName} Command Board`, description: `${meta.shortName} money + attention` },
     ],
     canSeeMoney: true,
     canEditInvites: true,

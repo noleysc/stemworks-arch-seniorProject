@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { DashboardBoard } from "@/components/dashboard/dashboard-board";
 import { EmployeeHome } from "@/components/dashboard/employee-home";
 import { getDemoSession } from "@/lib/auth/session";
+import { appOwnerViewVenture } from "@/lib/auth/ventures";
 import { getTenant, listTenants } from "@/lib/dashboard/registry";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default function DashboardPage({
   searchParams,
 }: {
-  searchParams: { tenant?: string };
+  searchParams: { tenant?: string | string[] };
 }) {
   const session = getDemoSession();
   if (!session.signedIn) redirect("/");
@@ -29,9 +30,7 @@ export default function DashboardPage({
 
   const tenants = listTenants();
   const tenantKey = appOwner
-    ? tenants.some((tenant) => tenant.key === searchParams.tenant)
-      ? (searchParams.tenant as string)
-      : activeVenture
+    ? appOwnerViewVenture("/dashboard", activeVenture, searchParams.tenant)
     : activeVenture;
   const tenant = getTenant(tenantKey);
   if (!tenant) redirect(definition.homeHref);

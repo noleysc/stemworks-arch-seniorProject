@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export function SessionPanel({
   role,
   venture,
+  viewedVenture = venture,
   appOwner,
   canChangePassword,
   persona,
@@ -19,6 +20,7 @@ export function SessionPanel({
 }: {
   role: AppRole;
   venture: VentureKey;
+  viewedVenture?: VentureKey;
   appOwner: boolean;
   canChangePassword: boolean;
   persona: string;
@@ -74,14 +76,14 @@ export function SessionPanel({
                 type="button"
                 disabled={pending}
                 onClick={() => {
-                  if (item.key === venture || pending) return;
+                  if (pending || (item.key === venture && item.key === viewedVenture)) return;
                   void post({ action: "switch_venture", venture: item.key }, item.deskHref).catch((err) => {
                     setError(err instanceof Error ? err.message : "Could not switch.");
                   });
                 }}
                 className={cn(
                   "rounded-lg px-2.5 py-2 text-left text-sm transition",
-                  item.key === venture
+                  item.key === viewedVenture
                     ? "bg-stone-950 text-white"
                     : "bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100",
                   pending && "opacity-60",
