@@ -171,14 +171,20 @@ export function hasBlock(catalog: Catalog, ventures: PricedVenture[], blockId: s
     ventures.some((venture) => (!ventureId || venture.id === ventureId) && venture.blocks.includes(blockId));
 }
 
+const productBlocks = ["catalog", "inventory", "purchasing", "sales"];
+const serviceBlocks = ["services", "booking", "customers"];
+
 export const pricingExamples: { label: string; ventures: VentureInput[]; expectedCents: number }[] = [
-  { label: "1 · Products only", ventures: [example("candle", "Candle company", 1, ["catalog", "inventory", "purchasing", "sales", financialBlock])], expectedCents: 8400 },
+  { label: "1 · Products only", ventures: [example("candle", "Candle company", 1, [...productBlocks, financialBlock])], expectedCents: 8400 },
   { label: "2 · Service and product", ventures: [
-    example("consulting", "Consulting", 6, ["services", "booking", "customers", financialBlock]),
-    example("retail", "Retail", 1, ["catalog", "inventory", "purchasing", "sales", financialBlock]),
-  ], expectedCents: 12750 },
+    example("mixed-business", "Service and product business", 6, [...productBlocks, ...serviceBlocks, financialBlock]),
+  ], expectedCents: 11400 },
   { label: "3 · Two mixed ventures", ventures: ["studio-a", "studio-b"].map((id, index) =>
     example(id, `Studio ${index + 1}`, 1, ["catalog", "inventory", "sales", "services", "booking", financialBlock])), expectedCents: 16250 },
+  { label: "4 · Separate service and product ventures", ventures: [
+    example("consulting", "Consulting", 6, [...serviceBlocks, financialBlock]),
+    example("retail", "Retail", 1, [...productBlocks, financialBlock]),
+  ], expectedCents: 12750 },
 ];
 
 function example(id: string, name: string, industry: number, blocks: string[]): VentureInput {
