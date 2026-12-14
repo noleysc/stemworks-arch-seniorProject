@@ -63,7 +63,10 @@ export function mergeImmediate(previous: PricedVenture[], proposed: PricedVentur
 
 function normalized(ventures: PricedVenture[]) {
   return JSON.stringify([...ventures].sort((a, b) => a.id.localeCompare(b.id))
-    .map((venture) => ({ ...venture, blocks: [...venture.blocks].sort() })));
+    .map((venture) => [
+      venture.id, venture.name, venture.industry, venture.operatingType, venture.employees,
+      venture.locations, [...venture.blocks].sort(), venture.createdAt,
+    ]));
 }
 
 export function previewConfiguration(
@@ -76,6 +79,7 @@ export function previewConfiguration(
   const desiredQuote = calculateQuote(rules, desired);
   const effectiveQuote = calculateQuote(rules, effective);
   const previousQuote = calculateQuote(rules, previous);
+  const requested = normalized(desired);
   const interval = active ? intervalSchema.parse(current.interval) : requestedInterval;
   const amount = (quote: ReturnType<typeof calculateQuote>) => interval === "annual" ? quote.annualCents : quote.monthlyCents;
   let dueNowCents = amount(effectiveQuote);
@@ -87,7 +91,8 @@ export function previewConfiguration(
   return {
     desired, desiredQuote, effective, effectiveQuote, dueNowCents, interval,
     manualQuote: desiredQuote.manualQuote || effectiveQuote.manualQuote,
-    pending: normalized(desired) !== normalized(effective) || interval !== requestedInterval,
+    configurationChanged: requested !== normalized(previous),
+    pending: requested !== normalized(effective) || interval !== requestedInterval,
   };
 }
 

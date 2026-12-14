@@ -60,6 +60,32 @@ test("annual totals use cents and immediate additions are prorated without early
   assert.equal(preview.pending, true);
 });
 
+test("interval-only changes charge nothing today and do not depend on stored JSON field order", () => {
+  const desired = priceConfiguration(pricingExamples[0].ventures, [], now);
+  const stored = desired.map((venture) => ({
+    createdAt: venture.createdAt, blocks: [...venture.blocks].reverse(), id: venture.id,
+    name: venture.name, employees: venture.employees, industry: venture.industry,
+    locations: venture.locations, operatingType: venture.operatingType,
+  }));
+  const initial = previewConfiguration(demoCatalog, null, desired, "annual", now);
+  assert.equal(initial.dueNowCents, 85680);
+  for (const interval of ["monthly", "annual"] as const) {
+    const sub = {
+      accountKey: "test", status: "active", effective: stored, pending: [], pendingInterval: null,
+      periodStart: now, periodEnd: nextPeriod(now, interval), interval, catalogVersion: 0, revision: 1,
+    };
+    const unchanged = previewConfiguration(demoCatalog, sub, desired, interval, now);
+    assert.equal(unchanged.configurationChanged, false);
+    assert.equal(unchanged.pending, false);
+
+    const changed = previewConfiguration(demoCatalog, sub, desired, interval === "monthly" ? "annual" : "monthly", now);
+    assert.equal(changed.configurationChanged, false);
+    assert.equal(changed.pending, true);
+    assert.equal(changed.interval, interval);
+    assert.equal(changed.dueNowCents, 0);
+  }
+});
+
 test("enterprise and negotiated venture counts stay quote-only", () => {
   const venture = pricingExamples[0].ventures[0];
   assert.equal(calculateQuote(demoCatalog, priceConfiguration([{ ...venture, employees: 250 }], [], now)).manualQuote, true);

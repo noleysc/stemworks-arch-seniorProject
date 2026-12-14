@@ -12,6 +12,7 @@ import {
 import { priceConfiguration, type previewConfiguration } from "@/lib/demo/subscription";
 import { CatalogDescription, chargeDescriptions, describeTier } from "./catalog-description";
 import { button, Field, input, money, panel, postJson, primary } from "./demo-ui";
+import { QuoteBreakdown } from "./quote-breakdown";
 
 type Version = { version: number; rules: Catalog };
 type VersionRecord = { version: number; actor: string; createdAt: string | null; restoredFromVersion: number | null };
@@ -37,6 +38,10 @@ function initialSelection(view: PricingView) {
   return pricingExamples[0].ventures.map((venture) => ({ ...venture, name: view.name ?? venture.name }));
 }
 
+function initialInterval(subscription: PricingView["subscription"]): Interval {
+  return subscription?.status === "active" ? subscription.pendingInterval ?? subscription.interval : "monthly";
+}
+
 function dollarsToCents(value: string) {
   const [dollars, fraction = ""] = value.trim().replace(/^\$/, "").split(".");
   return Number(`${dollars}${fraction.padEnd(2, "0")}`);
@@ -60,7 +65,7 @@ export function PricingDemo({ platform }: { platform: boolean }) {
         setView(data);
         setRules(data.catalog.rules);
         setVentures(initialSelection(data));
-        setInterval(data.subscription?.pendingInterval ?? data.subscription?.interval ?? "monthly");
+        setInterval(initialInterval(data.subscription));
       })
       .catch((cause) => { if (!controller.signal.aborted) setError(requestErrorMessage(cause, "Could not load pricing.")); });
     return () => controller.abort();
@@ -95,8 +100,12 @@ export function PricingDemo({ platform }: { platform: boolean }) {
       setRules(next.catalog.rules);
       if (action !== "preview") {
         setVentures(initialSelection(next));
-        setInterval(next.subscription?.pendingInterval ?? next.subscription?.interval ?? "monthly");
-        setNotice(action === "renew" ? "Demo clock advanced to renewal." : "Simulated subscription updated.");
+        setInterval(initialInterval(next.subscription));
+        const scheduled = next.subscription?.pendingInterval;
+        if (action === "renew") setNotice("Demo clock advanced to renewal.");
+        else if (action === "apply" && scheduled && scheduled !== next.subscription?.interval) {
+          setNotice(`${scheduled === "annual" ? "Annual" : "Monthly"} billing scheduled for ${next.subscription?.periodEnd.slice(0, 10)}.`);
+        } else setNotice("Demo subscription updated.");
       }
     });
   }
@@ -143,10 +152,21 @@ export function PricingDemo({ platform }: { platform: boolean }) {
   const rules = historyPreview?.rules ?? draftRules;
   const active = subscription?.status === "active";
   const cancelled = active && subscription.pendingInterval && !subscription.pending.length;
-  const estimate = rules && calculateQuote(rules, priceConfiguration(
+  const renewalDate = active ? subscription.periodEnd.slice(0, 10) : undefined;
+  const intervalChanging = active && interval !== subscription.interval;
+  const renewalCatalog = intervalChanging ? view?.renewalCatalog : undefined;
+  const quoteRules = renewalCatalog?.rules ?? rules;
+  const estimate = quoteRules && calculateQuote(quoteRules, priceConfiguration(
     ventures, subscription?.effective ?? [], view?.now ? new Date(view.now) : new Date(),
   ));
   const preview = view?.preview;
+  const intervalLabel = interval === "annual" ? "Annual" : "Monthly";
+  const billingNote = intervalChanging
+    ? `${intervalLabel} billing ${subscription.pendingInterval === interval && !cancelled ? "is scheduled for" : "would start at"} renewal on ${renewalDate}. Current ${subscription.interval} billing stays in effect until then.`
+    : undefined;
+  const intervalOnly = intervalChanging && preview && !preview.configurationChanged;
+  const noChanges = active && preview && !preview.configurationChanged && !intervalChanging && !subscription.pendingInterval;
+  const manualReview = preview && (preview.manualQuote || (intervalOnly && preview.renewalQuote.manualQuote));
   const feedback = <><p role="status" className="text-sm text-emerald-800">{notice}</p>{error && <p role="alert" className="text-sm text-red-700">{error}</p>}</>;
 
   return (
@@ -210,44 +230,59 @@ export function PricingDemo({ platform }: { platform: boolean }) {
               })}
             </div>
           </section>
-          <section className={panel}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Itemized quote · catalog v{historyPreview?.version ?? view.catalog.version}{historyPreview ? " preview" : ""}</h2>
-              <button type="button" className={`${button} print:hidden`} onClick={() => window.print()}>Print breakdown</button>
-            </div>
-            <ul className="divide-y text-sm">
-              {estimate.lines.map((line, index) => <li key={index} className="flex justify-between gap-3 py-2">
-                <span>{line.label}{line.discountCents ? ` · includes ${money(line.discountCents)} venture discount` : ""}</span>
-                <span>{money(line.monthlyCents)}</span>
-              </li>)}
-            </ul>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <p><strong>{money(estimate.monthlyCents)}/month</strong> billed monthly</p>
-              <p><strong>{money(estimate.annualCents)}/year</strong> paid upfront · {money(estimate.annualMonthlyEquivalentCents)}/mo equivalent · saves {money(estimate.annualSavingsCents)}</p>
-            </div>
-            {estimate.manualQuote && <p className="text-amber-800">Estimate only. This configuration requires a manually negotiated quote.</p>}
-          </section>
+          <QuoteBreakdown
+            quote={estimate}
+            interval={interval}
+            version={historyPreview?.version ?? renewalCatalog?.version ?? view.catalog.version}
+            historical={Boolean(historyPreview)}
+            accountName={view.name}
+            billingNote={billingNote}
+            onIntervalChange={(next) => { clearPreview(); setInterval(next); }}
+          />
           {!platform && <section className={panel}>
-            <h2 className="text-lg font-semibold">Simulated subscription</h2>
-            {active && <p className="text-sm">Active through {subscription.periodEnd.slice(0, 10)} ({subscription.interval}).
-              {cancelled ? " Cancellation is scheduled." : subscription.pendingInterval ? " Changes are queued for renewal." : ""}
-            </p>}
-            <Field label="Billing interval"><select className={input} value={interval} onChange={(event) => { clearPreview(); setInterval(event.target.value as Interval); }}>
-              <option value="monthly">Monthly</option><option value="annual">Annual</option>
-            </select></Field>
-            {preview && <div className="text-sm" aria-live="polite">
-              <p><strong>{money(preview.dueNowCents)} simulated due now.</strong> {active ? "Prorated for the remaining billing period." : "First billing period."}</p>
-              <p>Recurring after changes: {money(interval === "annual" ? preview.renewalQuote.annualCents : preview.renewalQuote.monthlyCents)} per {interval === "annual" ? "year" : "month"} at currently published rates.</p>
-              {preview.pending && <p>Removals, downgrades and billing interval changes take effect at renewal.</p>}
-              {preview.manualQuote && <p>Request a negotiated quote from the platform owner.</p>}
+            <h2 className="text-lg font-semibold">{active ? "Change your subscription" : "Start a demo subscription"}</h2>
+            {active && <div className="space-y-1 text-sm">
+              <p><strong>Current billing:</strong> {subscription.interval === "annual" ? "Annual" : "Monthly"} · Renews {renewalDate}</p>
+              {cancelled ? <p>Cancellation is scheduled for {renewalDate}.</p> : subscription.pendingInterval && (
+                <p>{subscription.pendingInterval === subscription.interval ? "Changes" : `${subscription.pendingInterval === "annual" ? "Annual" : "Monthly"} billing`} scheduled for {renewalDate}.</p>
+              )}
+            </div>}
+            {preview && <div className="space-y-2 rounded-xl border bg-stone-50 p-3 text-sm" aria-live="polite">
+              <h3 className="font-semibold">Review {active ? "subscription changes" : `${interval} subscription`}</h3>
+              {manualReview ? <p>Request a negotiated quote from the platform owner before proceeding.</p> : <>
+                <p><strong>Due today (simulated): {money(preview.dueNowCents)}</strong>
+                  {active && preview.dueNowCents > 0 ? ` · Prorated at your current ${preview.interval} rate.` : ""}
+                </p>
+                {active ? (
+                  <p><strong>At renewal on {renewalDate}:</strong> {preview.renewalQuote.manualQuote
+                    ? "A negotiated quote is required for the next period."
+                    : `${money(interval === "annual" ? preview.renewalQuote.annualCents : preview.renewalQuote.monthlyCents)} per ${interval === "annual" ? "year" : "month"} at currently published rates.`}
+                  </p>
+                ) : <p>First {interval === "annual" ? "year, paid upfront" : "month of billing"}. No real payment will be collected.</p>}
+                {active && preview.pending && !intervalOnly && <p>Removals and downgrades take effect at renewal.{intervalChanging ? ` ${intervalLabel} billing also starts at renewal.` : ""}</p>}
+                {cancelled && <p>Confirming these changes replaces your scheduled cancellation.</p>}
+                {noChanges && <p>No changes to confirm.</p>}
+              </>}
             </div>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} onClick={() => void subscriptionAction("preview")}>Preview subscription change</button>
-              <button type="button" className={primary} disabled={!preview || preview.manualQuote} onClick={() => void subscriptionAction("apply")}>{active ? "Apply simulated change" : "Activate simulated subscription"}</button>
-              {active && <><button type="button" className={button} onClick={() => void subscriptionAction(cancelled ? "resume" : "cancel")}>{cancelled ? "Keep subscription" : "Cancel at period end"}</button>
-                <button type="button" className={button} onClick={() => void subscriptionAction("renew")}>Simulate next renewal</button></>}
-              {view.financeAccess !== "none" && <Link className={button} href="/account/finance">Open Financial Management</Link>}
+              {!preview ? <button type="button" className={primary} onClick={() => void subscriptionAction("preview")}>{active ? "Review changes" : "Review subscription"}</button>
+                : <>
+                  <button type="button" className={primary} disabled={Boolean(manualReview || noChanges)} onClick={() => void subscriptionAction("apply")}>
+                    {!active ? "Activate demo subscription" : intervalOnly ? `Schedule ${interval} billing` : "Confirm changes"}
+                  </button>
+                  <button type="button" className={button} onClick={clearPreview}>Back to quote</button>
+                </>}
             </div>
+            {(active || view.financeAccess !== "none") && <div className="space-y-2 border-t pt-4">
+              <h3 className="text-sm font-semibold">Manage subscription</h3>
+              <div className="flex flex-wrap gap-2">
+                {active && <>
+                  <button type="button" className={button} onClick={() => void subscriptionAction(cancelled ? "resume" : "cancel")}>{cancelled ? "Undo scheduled cancellation" : "Cancel at period end"}</button>
+                  <button type="button" className={button} onClick={() => void subscriptionAction("renew")}>Simulate next renewal</button>
+                </>}
+                {view.financeAccess !== "none" && <Link className={button} href="/account/finance">Open Financial Management</Link>}
+              </div>
+            </div>}
           </section>}
           {platform && <>
             <CatalogEditor
