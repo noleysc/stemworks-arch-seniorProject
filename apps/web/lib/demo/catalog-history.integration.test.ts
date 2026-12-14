@@ -19,7 +19,7 @@ function request({ appOwner = true, query = "", body }: { appOwner?: boolean; qu
 }
 
 test("catalog history is app-owner only and restoring creates a new version without overwriting the past", { skip: !enabled }, async () => {
-  assert.notEqual(process.env.STEMWORKS_PRICING_FINANCE_ENABLED, "true", "Use the isolated demo database for these tests.");
+  assert.notEqual(process.env.VERCEL, "1", "Use the isolated demo database for these tests.");
   const schema = process.env.STEMWORKS_DEMO_DATABASE_URL && new URL(process.env.STEMWORKS_DEMO_DATABASE_URL).searchParams.get("schema");
   assert.match(schema || "", /^integration_[a-z0-9_]+$/);
   const oldDemoLogin = process.env.ALLOW_DEMO_LOGIN;

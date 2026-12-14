@@ -10,17 +10,16 @@ export class DemoError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-function hostedPricingFinanceEnabled() {
-  return process.env.STEMWORKS_PRICING_FINANCE_ENABLED === "true";
+function isVercelDeployment() {
+  return process.env.VERCEL === "1";
 }
 
 export function pricingFinanceEnabled() {
-  return hostedPricingFinanceEnabled() ||
-    (process.env.VERCEL !== "1" && Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL));
+  return isVercelDeployment() || Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL);
 }
 
 export function hasPricingFinanceSession(session: DemoSessionState) {
-  return session.signedIn && (!hostedPricingFinanceEnabled() || Boolean(session.staffEmail));
+  return session.signedIn && (!isVercelDeployment() || Boolean(session.staffEmail));
 }
 
 let client: PrismaClient | undefined;
@@ -28,9 +27,9 @@ export function demoDatabase() {
   if (!pricingFinanceEnabled()) throw new DemoError("Pricing and finance are disabled.", 404);
   if (client) return client;
 
-  if (hostedPricingFinanceEnabled()) {
+  if (isVercelDeployment()) {
     const url = pricingFinanceDatabaseUrl(process.env.DATABASE_URL);
-    if (process.env.VERCEL === "1") url.searchParams.set("sslmode", "require");
+    url.searchParams.set("sslmode", "require");
     client = new PrismaClient({ datasourceUrl: url.href });
   } else {
     const url = new URL(process.env.STEMWORKS_DEMO_DATABASE_URL!);

@@ -19,7 +19,6 @@ export function pricingDemoEnvironment() {
     ...process.env,
     DATABASE_URL: shell.href,
     DIRECT_URL: shell.href,
-    STEMWORKS_PRICING_FINANCE_ENABLED: "false",
     STEMWORKS_DEMO_DATABASE_URL: url.href,
   };
 }

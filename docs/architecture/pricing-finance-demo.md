@@ -27,7 +27,7 @@ These provisional decisions are for the client review. The proposed catalog is e
 
 ## Run locally
 
-The local demo uses a separate Prisma schema and local Postgres database named `stemworks_pricing_demo`. The setup command installs database guards for balanced posting and append-only journal, audit, and catalog history. The demo commands use a second database, `stemworks_pricing_demo_shell`, for the existing desks. For the main app, follow the [Vercel rollout steps](vercel.md#roll-out-pricing-and-financial-management).
+The local demo uses a separate Prisma schema and local Postgres database named `stemworks_pricing_demo`. The setup command installs database guards for balanced posting and append-only journal, audit, and catalog history. The demo commands use a second database, `stemworks_pricing_demo_shell`, for the existing desks. For the hosted app, see [Vercel verification](vercel.md#verify-pricing-and-financial-management).
 
 From `apps/web`, set `STEMWORKS_DEMO_DATABASE_URL` to the isolated database URL (for example, `postgresql://postgres@127.0.0.1:55439/stemworks_pricing_demo`). Use a local Postgres user that can create the two demo databases, or create those empty databases first. Then run:
 

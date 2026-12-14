@@ -2,10 +2,12 @@
 
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const prisma = require.resolve("prisma/build/index.js");
 const next = require.resolve("next/dist/bin/next");
+const migratePricingFinance = fileURLToPath(new URL("./migrate-pricing-finance.mjs", import.meta.url));
 
 function run(script, args, env = process.env) {
   const result = spawnSync(process.execPath, [script, ...args], {
@@ -89,6 +91,8 @@ Check in Supabase + Vercel:
 `);
     process.exit(result.status ?? 1);
   }
+
+  run(migratePricingFinance, [], env);
 }
 
 run(next, ["build"]);
