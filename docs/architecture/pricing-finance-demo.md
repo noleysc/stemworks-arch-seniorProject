@@ -36,7 +36,7 @@ npm run demo:setup
 npm run demo:dev
 ```
 
-`npm run demo:dev` listens on `http://localhost:43124`, enables the local demo personas, and disables live Stripe keys for that process. Use either:
+`npm run demo:dev` listens on `http://localhost:43124`, keeps staff email sign-in available when Supabase is configured, enables the local demo personas, and disables live Stripe keys for that process. Sign in with a configured app-owner email or use the local demo options:
 
 1. **Stemworks app owner**: sign in at `/login`. Open **Pricing calculator** beside the **Every venture** account controls or from **View venture** in a desk sidebar. At `/platform/pricing`, load the three sample configurations, edit/publish rates or availability, and record a manual quote.
 2. **Venture Owner**: choose a desk at `/login`, then select **Owner**. Open **Subscription & pricing** at `/account/pricing`. Load a configuration that includes Financial Management, preview the change, and activate it. Increase a location count to see proration. Remove a block or cancel, then choose **Simulate next renewal** to see when the change takes effect.

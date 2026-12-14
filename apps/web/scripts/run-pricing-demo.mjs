@@ -11,7 +11,7 @@ const child = spawn(process.execPath, [next, "dev", "-H", "127.0.0.1", "-p", "43
     ...pricingDemoEnvironment(),
     STEMWORKS_DEMO_NEXT: "true",
     ALLOW_DEMO_LOGIN: "true",
-    STAFF_AUTH_REQUIRED: "false",
+    STAFF_AUTH_REQUIRED: "true",
     STRIPE_SECRET_KEY: "",
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
     JADE_EVENTS_STRIPE_SECRET_KEY: "",
