@@ -17,21 +17,22 @@ export default function RootPage() {
 
   if (session.appOwner) {
     return (
-      <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
-        <div className="mx-auto flex max-w-5xl justify-end px-4 pt-6 sm:px-6">
-          <div className="w-full max-w-xs">
+      <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
+        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+          <AppOwnerHub activeVenture={session.activeVenture} />
+          <div className="mt-8 border-t border-stone-200 pt-6">
             <SessionPanel
               role={session.role}
               venture={session.activeVenture}
               appOwner
+              actionsOnly
               canChangePassword={Boolean(session.staffEmail)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}
             />
           </div>
         </div>
-        <AppOwnerHub activeVenture={session.activeVenture} />
-      </div>
+      </main>
     );
   }
 

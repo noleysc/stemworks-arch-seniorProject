@@ -38,7 +38,7 @@ export function AppOwnerHub({ activeVenture }: { activeVenture: VentureKey }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+    <div>
       <div className="max-w-2xl">
         <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Stemworks · App ownership</p>
         <h1 className="mt-2 font-display text-5xl text-stone-950">Every venture</h1>

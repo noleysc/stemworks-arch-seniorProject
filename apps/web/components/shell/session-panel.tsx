@@ -14,6 +14,7 @@ export function SessionPanel({
   venture,
   viewedVenture = venture,
   appOwner,
+  actionsOnly = false,
   canChangePassword,
   persona,
   ventureName,
@@ -22,13 +23,17 @@ export function SessionPanel({
   venture: VentureKey;
   viewedVenture?: VentureKey;
   appOwner: boolean;
+  actionsOnly?: boolean;
   canChangePassword: boolean;
   persona: string;
   ventureName: string;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ventures = listVentures();
+  const actionClassName = cn(
+    "rounded-lg bg-white text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100",
+    actionsOnly ? "px-4 py-2" : "w-full px-2.5 py-2 text-left",
+  );
 
   useEffect(() => {
     const restore = () => setPending(false);
@@ -56,21 +61,23 @@ export function SessionPanel({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl bg-stone-50/90 px-3 py-2.5 ring-1 ring-stone-200">
-        <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500">
-          {appOwner ? "App owner" : "Signed in"}
-        </p>
-        <p className="mt-1 text-sm font-medium text-stone-900">{persona}</p>
-        <p className="text-xs text-stone-600">
-          {appOwner ? `Viewing ${ventureName}` : `${role} · ${ventureName}`}
-        </p>
-      </div>
+      {!actionsOnly && (
+        <div className="rounded-xl bg-stone-50/90 px-3 py-2.5 ring-1 ring-stone-200">
+          <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500">
+            {appOwner ? "App owner" : "Signed in"}
+          </p>
+          <p className="mt-1 text-sm font-medium text-stone-900">{persona}</p>
+          <p className="text-xs text-stone-600">
+            {appOwner ? `Viewing ${ventureName}` : `${role} · ${ventureName}`}
+          </p>
+        </div>
+      )}
 
-      {appOwner ? (
+      {appOwner && !actionsOnly ? (
         <div className="space-y-2">
           <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">View venture</p>
           <div className="grid gap-1.5">
-            {ventures.map((item) => (
+            {listVentures().map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -96,29 +103,27 @@ export function SessionPanel({
         </div>
       ) : null}
 
-      {canChangePassword && (
-        <ChangePasswordDialog
-          surface="desk"
-          disabled={pending}
-          className="w-full rounded-lg bg-white px-2.5 py-2 text-left text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100"
-        />
-      )}
+      <div className={actionsOnly ? "flex flex-wrap justify-center gap-3" : "space-y-3"}>
+        {canChangePassword && (
+          <ChangePasswordDialog surface="desk" disabled={pending} className={actionClassName} />
+        )}
 
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => {
-          void post({ action: "logout" }).catch((err) => {
-            setError(err instanceof Error ? err.message : "Could not sign out.");
-          });
-        }}
-        className="w-full rounded-lg bg-white px-2.5 py-2 text-left text-sm text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100"
-      >
-        Sign out
-      </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            void post({ action: "logout" }).catch((err) => {
+              setError(err instanceof Error ? err.message : "Could not sign out.");
+            });
+          }}
+          className={actionClassName}
+        >
+          Sign out
+        </button>
+      </div>
 
       {error ? (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className={cn("text-xs text-red-700", actionsOnly && "text-center")}>
           {error}
         </p>
       ) : null}
