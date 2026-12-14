@@ -36,6 +36,8 @@ test("financial demo: isolation, opening, deduplication, cash/accrual, reconcili
       issueDate: "2026-01-21", dueDate: "2026-02-20", items: [{ description: "Consulting", amountCents: 100000 }] },
   };
 
+  const oldDemoNext = process.env.STEMWORKS_DEMO_NEXT;
+  process.env.STEMWORKS_DEMO_NEXT = "true";
   try {
     await demoTransaction(async (tx) => {
       for (const accountKey of [key, other.activeVenture]) {
@@ -128,5 +130,7 @@ test("financial demo: isolation, opening, deduplication, cash/accrual, reconcili
     await assert.rejects(withBook((book) => createManualEntry(book, manual)), /read-only/);
   } finally {
     await demoDatabase().$disconnect();
+    if (oldDemoNext === undefined) delete process.env.STEMWORKS_DEMO_NEXT;
+    else process.env.STEMWORKS_DEMO_NEXT = oldDemoNext;
   }
 });

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 
 import { AppOwnerHub } from "@/components/shell/app-owner-hub";
 import { SessionPanel } from "@/components/shell/session-panel";
-import { hasPricingFinanceSession, pricingFinanceEnabled } from "@/lib/demo/server";
+import { hasPricingFinanceSession } from "@/lib/demo/server";
 import { getDemoSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export default function RootPage() {
               role={session.role}
               appOwner
               actionsOnly
-              pricingFinance={pricingFinanceEnabled() && hasPricingFinanceSession(session)}
+              pricingFinance={hasPricingFinanceSession(session)}
               hasPasswordAccount={Boolean(session.staffEmail)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}

@@ -6,7 +6,7 @@ import { sessionCookieOptions } from "@/lib/auth/session";
 import { pricingFinanceDatabaseUrl } from "./database-url.mjs";
 import { demoEndpoint } from "./server";
 
-test("Vercel enables pricing and finance by default and requires a signed email session", async () => {
+test("regular local pricing accepts demo sessions only when using a local database", async () => {
   const env = process.env;
   const session = { signedIn: true, appOwner: false, activeVenture: "diaz_ventures", role: "owner" } as const;
   process.env = {
@@ -16,7 +16,7 @@ test("Vercel enables pricing and finance by default and requires a signed email 
     STAFF_MEMBERSHIPS: JSON.stringify({ "owner@example.com": { venture: session.activeVenture, role: session.role } }),
   };
   delete process.env.VERCEL;
-  delete process.env.STEMWORKS_DEMO_DATABASE_URL;
+  delete process.env.STEMWORKS_DEMO_NEXT;
   const endpoint = (staffEmail?: string) => {
     const { name, value } = sessionCookieOptions({ ...session, staffEmail });
     return demoEndpoint(new Request("http://localhost/api/v1/financial/overview", {
@@ -24,8 +24,14 @@ test("Vercel enables pricing and finance by default and requires a signed email 
     }), async (account) => ({ email: account.staffEmail }));
   };
   try {
-    assert.equal((await endpoint("owner@example.com")).status, 404);
+    process.env.DATABASE_URL = "postgresql://localhost/stemworks";
+    assert.equal((await endpoint()).status, 200);
+    assert.equal((await endpoint("owner@example.com")).status, 200);
+    process.env.DATABASE_URL = "postgresql://db.example.com/stemworks";
+    assert.equal((await endpoint()).status, 401);
+    assert.equal((await endpoint("owner@example.com")).status, 200);
     process.env.VERCEL = "1";
+    process.env.DATABASE_URL = "postgresql://localhost/stemworks";
     assert.equal((await endpoint()).status, 401);
     const response = await endpoint("owner@example.com");
     assert.equal(response.status, 200);

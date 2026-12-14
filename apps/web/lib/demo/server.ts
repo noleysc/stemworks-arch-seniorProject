@@ -4,40 +4,35 @@ import { Prisma, PrismaClient } from "@/generated/demo-client";
 import { readSessionFromRequest, type DemoSessionState } from "@/lib/auth/session";
 import { getVenture } from "@/lib/auth/ventures";
 import { ZodError } from "zod";
-import { pricingFinanceDatabaseUrl } from "./database-url.mjs";
+import { isLocalPostgres, pricingFinanceDatabaseUrl } from "./database-url.mjs";
 
 export class DemoError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-function isVercelDeployment() {
-  return process.env.VERCEL === "1";
-}
-
-export function pricingFinanceEnabled() {
-  return isVercelDeployment() || Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL);
+function usesIsolatedDemo() {
+  return process.env.VERCEL !== "1" && process.env.STEMWORKS_DEMO_NEXT === "true";
 }
 
 export function hasPricingFinanceSession(session: DemoSessionState) {
-  return session.signedIn && (!isVercelDeployment() || Boolean(session.staffEmail));
+  return session.signedIn && (Boolean(session.staffEmail) || (
+    process.env.VERCEL !== "1" && (usesIsolatedDemo() || isLocalPostgres(process.env.DATABASE_URL))
+  ));
 }
 
 let client: PrismaClient | undefined;
 export function demoDatabase() {
-  if (!pricingFinanceEnabled()) throw new DemoError("Pricing and finance are disabled.", 404);
   if (client) return client;
 
-  if (isVercelDeployment()) {
-    const url = pricingFinanceDatabaseUrl(process.env.DATABASE_URL);
-    url.searchParams.set("sslmode", "require");
-    client = new PrismaClient({ datasourceUrl: url.href });
-  } else {
-    const url = new URL(process.env.STEMWORKS_DEMO_DATABASE_URL!);
-    if (!["postgresql:", "postgres:"].includes(url.protocol) ||
-        !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-        url.pathname !== "/stemworks_pricing_demo") {
+  if (usesIsolatedDemo()) {
+    const connection = process.env.STEMWORKS_DEMO_DATABASE_URL ?? "";
+    if (!isLocalPostgres(connection) || new URL(connection).pathname !== "/stemworks_pricing_demo") {
       throw new DemoError("The demo requires a local stemworks_pricing_demo database.", 503);
     }
+    client = new PrismaClient({ datasourceUrl: connection });
+  } else {
+    const url = pricingFinanceDatabaseUrl(process.env.DATABASE_URL);
+    if (process.env.VERCEL === "1") url.searchParams.set("sslmode", "require");
     client = new PrismaClient({ datasourceUrl: url.href });
   }
   return client;
@@ -79,7 +74,6 @@ export async function demoEndpoint<T>(
   handler: (session: DemoSessionState) => Promise<T>,
 ) {
   try {
-    if (!pricingFinanceEnabled()) throw new DemoError("Pricing and finance are disabled.", 404);
     const origin = request.headers.get("origin");
     if (request.method !== "GET" && (request.headers.get("sec-fetch-site") === "cross-site" ||
         (origin && new URL(origin).host !== (request.headers.get("host") ?? new URL(request.url).host)))) {

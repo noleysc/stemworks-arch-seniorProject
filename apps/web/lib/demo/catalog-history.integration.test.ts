@@ -23,7 +23,9 @@ test("catalog history is app-owner only and restoring creates a new version with
   const schema = process.env.STEMWORKS_DEMO_DATABASE_URL && new URL(process.env.STEMWORKS_DEMO_DATABASE_URL).searchParams.get("schema");
   assert.match(schema || "", /^integration_[a-z0-9_]+$/);
   const oldDemoLogin = process.env.ALLOW_DEMO_LOGIN;
+  const oldDemoNext = process.env.STEMWORKS_DEMO_NEXT;
   process.env.ALLOW_DEMO_LOGIN = "true";
+  process.env.STEMWORKS_DEMO_NEXT = "true";
   try {
     assert.equal((await GET(request({ appOwner: false, query: "?version=0" }))).status, 403);
     const { catalog, history } = await (await GET(request())).json();
@@ -50,5 +52,7 @@ test("catalog history is app-owner only and restoring creates a new version with
     if (oldDemoLogin === undefined) delete process.env.ALLOW_DEMO_LOGIN;
     else process.env.ALLOW_DEMO_LOGIN = oldDemoLogin;
     await demoDatabase().$disconnect();
+    if (oldDemoNext === undefined) delete process.env.STEMWORKS_DEMO_NEXT;
+    else process.env.STEMWORKS_DEMO_NEXT = oldDemoNext;
   }
 });
