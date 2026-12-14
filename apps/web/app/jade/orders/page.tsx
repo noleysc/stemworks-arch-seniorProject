@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { OrderPanel } from "@/components/jade/order-panel";
+import { PageHeader } from "@/components/ui/page-header";
 import { listOrders } from "@/lib/product/orders";
 import { listSkus } from "@/lib/product/skus";
 
@@ -11,9 +12,7 @@ export default async function OrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="max-w-xl">
-        <h1 className="font-display text-4xl">Orders</h1>
-      </div>
+      <PageHeader title="Orders" titleClassName="text-emerald-950" />
       <OrderPanel skus={skus} orders={orders} />
     </div>
   );

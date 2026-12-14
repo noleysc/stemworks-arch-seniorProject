@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { RecallBatchForm, ReleaseBatchButton } from "@/components/jade/batch-forms";
+import { PageHeader } from "@/components/ui/page-header";
 import { listBatches } from "@/lib/product/batches";
 import { formatMoney } from "@/lib/money";
 
@@ -13,15 +14,11 @@ export default async function BatchesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="max-w-2xl">
-        <p className="text-sm text-emerald-900/60">
-          <Link href="/jade/products" className="underline underline-offset-4">
-            Products
-          </Link>{" "}
-          · batch ledger
-        </p>
-        <h1 className="mt-2 font-display text-4xl">Batches</h1>
-      </div>
+      <PageHeader
+        title="Batches"
+        titleClassName="text-emerald-950"
+        eyebrow={<><Link href="/jade/products" className="underline underline-offset-4">Products</Link> · batch ledger</>}
+      />
 
       {batches.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-emerald-900/20 bg-white px-5 py-10">

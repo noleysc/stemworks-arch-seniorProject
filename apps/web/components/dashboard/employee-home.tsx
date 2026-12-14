@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { PageHeader } from "@/components/ui/page-header";
 import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
 import { listAppointments } from "@/lib/experiences/appointments";
@@ -130,14 +131,7 @@ function Header({
   venture: string;
   persona: string;
 }) {
-  return (
-    <div className="max-w-2xl">
-      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">
-        Employee · {venture}
-      </p>
-      <h1 className="mt-1 font-display text-4xl text-stone-950">{persona}’s floor</h1>
-    </div>
-  );
+  return <PageHeader title={`${persona}’s floor`} eyebrow={`Employee · ${venture}`} />;
 }
 
 function OpsCard({

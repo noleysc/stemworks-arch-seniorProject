@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 
+import { EditAppearanceLink } from "@/components/experiences/appearance-settings";
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
 import { formatTicketPrice } from "@/lib/experiences/catalog";
@@ -25,26 +28,24 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-2xl">
-          <p className="text-sm text-slate-600">
+      <PageHeader
+        title="Events"
+        eyebrow={(
+          <>
             <Link href={config.base} className="underline underline-offset-4">
               {venture.name}
             </Link>{" "}
-            · Events · prefix {venture.prefixCode}
-          </p>
-          <h1 className="mt-2 font-display text-4xl leading-tight text-slate-950">Events</h1>
-          <Link href={`/e/calendar/${desk}`} className="mt-2 inline-block text-sm underline underline-offset-4">View public event calendar</Link>
-        </div>
-        {canCreate ? (
-          <Link
-            href={`${config.base}/new`}
-            className="rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-[#eef2f6]"
-          >
-            Create event
-          </Link>
-        ) : null}
-      </div>
+            · prefix {venture.prefixCode}
+          </>
+        )}
+        description={<Link href={`/e/calendar/${desk}`} className="underline underline-offset-4">View public event calendar</Link>}
+        actions={canCreate && (
+          <>
+            <EditAppearanceLink desk={desk} />
+            <Button asChild><Link href={`${config.base}/new`}>Create event</Link></Button>
+          </>
+        )}
+      />
       {needsSignIn && <p className="text-sm text-slate-700"><Link href={config.spa ? "/vendor/marketing" : "/vendor/marketing?desk=jade"} className="underline">Sign in with your staff account</Link> before creating or changing events.</p>}
 
       {latest ? (
@@ -53,12 +54,7 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
         <section className="rounded-3xl border border-dashed border-slate-900/15 bg-white/70 p-8">
           <h2 className="font-display text-2xl">No events yet</h2>
           {canCreate ? (
-            <Link
-              href={`${config.base}/new`}
-              className="mt-5 inline-flex rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-[#eef2f6]"
-            >
-              Create your first event
-            </Link>
+            <Button asChild className="mt-5"><Link href={`${config.base}/new`}>Create your first event</Link></Button>
           ) : (
             <p className="mt-3 text-sm text-slate-600">Ask an owner to create the first event.</p>
           )}
@@ -89,27 +85,15 @@ export async function EventsDesk({ desk }: { desk: EventDesk }) {
                 </span>
               </div>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  href={`${config.base}/${event.slug}`}
-                  className="rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-[#eef2f6]"
-                >
-                  Edit event
-                </Link>
+                <Button asChild><Link href={`${config.base}/${event.slug}`}>Edit event</Link></Button>
                 {published ? (
-                  <Link
-                    href={`/e/${event.publicSlug ?? event.slug}`}
-                    className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
-                    target="_blank"
-                  >
-                    Guest checkout
-                  </Link>
+                  <Button asChild variant="outline">
+                    <Link href={`/e/${event.publicSlug ?? event.slug}`} target="_blank">Guest checkout</Link>
+                  </Button>
                 ) : null}
-                <Link
-                  href={`${config.base}/guests?event=${event.slug}`}
-                  className="rounded-full border border-slate-900/15 px-4 py-2 text-sm text-slate-900"
-                >
-                  Guest list
-                </Link>
+                <Button asChild variant="outline">
+                  <Link href={`${config.base}/guests?event=${event.slug}`}>Guest list</Link>
+                </Button>
               </div>
             </div>
           </section>

@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { PageHeader } from "@/components/ui/page-header";
 import { requestJson, requestErrorMessage } from "@/lib/http";
 import {
   calculateQuote, catalogSchema, industries, pricingExamples, sizeLabels, ventureSize, type Catalog, type Interval,
@@ -171,11 +172,11 @@ export function PricingDemo({ platform }: { platform: boolean }) {
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-xs uppercase tracking-wider text-stone-500">Isolated demo · no real charges</p>
-        <h1 className="font-display text-4xl">{platform ? "Pricing calculator" : "Subscription & pricing"}</h1>
-        <p className="text-sm text-stone-600">{platform ? "Manage platform rates and preview customer configurations." : view?.name}</p>
-      </header>
+      <PageHeader
+        title={platform ? "Pricing calculator" : "Subscription & pricing"}
+        eyebrow="Isolated demo · no real charges"
+        description={platform ? "Manage platform rates and preview customer configurations." : view?.name}
+      />
       {feedback}
       {!view || !rules || !estimate ? (!error && <p>Loading pricing…</p>) : (
         <fieldset disabled={busy} className="min-w-0 space-y-5">

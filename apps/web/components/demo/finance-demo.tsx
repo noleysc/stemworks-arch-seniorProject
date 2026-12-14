@@ -3,6 +3,7 @@
 "use client";
 
 import Link from "next/link";
+import { PageHeader } from "@/components/ui/page-header";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { DemoAccountingPayment, DemoInvoice, DemoJournalEntry, DemoJournalLine, DemoLedgerAccount } from "@/generated/demo-client";
 import { requestErrorMessage, requestJson } from "@/lib/http";
@@ -119,12 +120,12 @@ export function FinanceDemo({ accountOwner }: { accountOwner: boolean }) {
   const admin = !readonly && data?.overview.role === "admin";
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-xs uppercase tracking-wider text-stone-500">Isolated demo · USD · simulated bank</p>
-        <h1 className="font-display text-4xl">Financial Management</h1>
-        {data && <p className="text-sm">{data.overview.entity.name} · finance {data.overview.role}{data.overview.historical ? " · historical read-only access" : ""}</p>}
-        {accountOwner && <Link className="text-sm underline" href="/account/pricing">Back to subscription & pricing</Link>}
-      </header>
+      <PageHeader
+        title="Financial Management"
+        eyebrow="Isolated demo · USD · simulated bank"
+        description={data && `${data.overview.entity.name} · finance ${data.overview.role}${data.overview.historical ? " · historical read-only access" : ""}`}
+        actions={accountOwner && <Link className={button} href="/account/pricing">Back to subscription & pricing</Link>}
+      />
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <p role="status" className="text-sm text-emerald-800">{notice}</p>
       {loading && <p className="text-sm" aria-live="polite">Loading finance data…</p>}
@@ -134,7 +135,7 @@ export function FinanceDemo({ accountOwner }: { accountOwner: boolean }) {
           {["Overview", "Transactions", "Journal", "Bank", "Settings"].map((item) =>
             <button key={item} className={tab === item ? primary : button} type="button" aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
         </nav>
-        <fieldset disabled={busy} className="space-y-5">
+        <fieldset disabled={busy} className="min-w-0 space-y-5">
           {tab === "Overview" && <ReportPanel data={data} basis={basis} range={range} setBasis={setBasis} setRange={setRange} />}
           {tab === "Transactions" && <Transactions data={data} action={action} readonly={readonly} admin={admin} />}
           {tab === "Journal" && <Journal data={data} action={action} readonly={readonly} admin={admin} />}

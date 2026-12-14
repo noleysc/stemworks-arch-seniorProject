@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { ImportPanel } from "@/components/import-panel";
+import { PageHeader } from "@/components/ui/page-header";
 import { listRentalSources } from "@/lib/property";
 
 export const dynamic = "force-dynamic";
@@ -10,12 +11,7 @@ export default async function ImportPage() {
 
   return (
     <div className="space-y-6">
-      <div className="max-w-2xl">
-        <h1 className="font-display text-4xl">Collect</h1>
-        <p className="mt-2 text-sm leading-6 text-stone-600">
-          Matching confirmation codes update existing stays within the same source.
-        </p>
-      </div>
+      <PageHeader title="Collect" description="Matching confirmation codes update existing stays within the same source." />
       <ImportPanel sources={sources} />
     </div>
   );

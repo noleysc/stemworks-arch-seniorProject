@@ -3,6 +3,8 @@
 import Link from "next/link";
 
 import { DaySheetBoard } from "@/components/experiences/day-sheet-board";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import { daySheet } from "@/lib/experiences/appointments";
 import { businessToday } from "@/lib/dates";
 
@@ -18,28 +20,17 @@ export default async function DaySheetPage({
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-4xl text-slate-950">Day sheet</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Active spa appointments for one business date, grouped by therapist.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/thepamperedsoul/bookings"
-            className="rounded-full border border-slate-900/15 px-4 py-2 text-sm"
-          >
-            Bookings
-          </Link>
-          <Link
-            href="/thepamperedsoul/calendar"
-            className="rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-[#eef2f6]"
-          >
-            Calendar
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Day sheet"
+        titleClassName="text-slate-950"
+        description="Active spa appointments for one business date, grouped by therapist."
+        actions={(
+          <>
+            <Button asChild variant="outline"><Link href="/thepamperedsoul/bookings">Bookings</Link></Button>
+            <Button asChild variant="outline"><Link href="/thepamperedsoul/calendar">Calendar</Link></Button>
+          </>
+        )}
+      />
 
       <DaySheetBoard initialOn={on} initialSheet={sheet} />
     </div>

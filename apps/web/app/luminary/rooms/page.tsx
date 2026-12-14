@@ -2,6 +2,7 @@
 
 import { BookingBoard } from "@/components/booking-board";
 import { RoomForm } from "@/components/room-form";
+import { PageHeader } from "@/components/ui/page-header";
 import { listBookings } from "@/lib/bookings";
 import { businessToday } from "@/lib/dates";
 import { listRentalSources } from "@/lib/property";
@@ -18,15 +19,11 @@ export default async function RoomsPage({ searchParams }: { searchParams: { sour
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-xl">
-          <h1 className="font-display text-4xl">Rentals</h1>
-          <p className="mt-2 text-sm leading-6 text-stone-600">
-            Confirmation codes are unique per booking source.
-          </p>
-        </div>
-        <RoomForm sources={sources} />
-      </div>
+      <PageHeader
+        title="Rentals"
+        description="Confirmation codes are unique per booking source."
+        actions={<RoomForm sources={sources} />}
+      />
       <BookingBoard
         bookings={bookings}
         today={today}

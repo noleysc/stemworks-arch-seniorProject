@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { PageHeader } from "@/components/ui/page-header";
 import { outletLabel, statusLabel } from "@/lib/catalog";
 import { listBookings } from "@/lib/bookings";
 import { businessToday, formatDate, formatTime, formatTimeZone } from "@/lib/dates";
@@ -23,12 +24,7 @@ export default async function TodayPage() {
 
   return (
     <div className="space-y-8">
-      <div className="max-w-2xl">
-        <p className="text-sm text-stone-500">
-          Business date {formatDate(today)} · {formatTimeZone(aggregate.property.timezone)}
-        </p>
-        <h1 className="mt-2 font-display text-4xl leading-tight text-stone-950">Today</h1>
-      </div>
+      <PageHeader title="Today" eyebrow={`Business date ${formatDate(today)} · ${formatTimeZone(aggregate.property.timezone)}`} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Open rentals" value={String(aggregate.rentals.openCount)} detail="all sources" href="/luminary/rooms" />

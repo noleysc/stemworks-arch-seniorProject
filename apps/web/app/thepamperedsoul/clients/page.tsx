@@ -3,6 +3,8 @@
 import Link from "next/link";
 
 import { SpaClientsBoard } from "@/components/experiences/spa-clients-board";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import { listSpaClients } from "@/lib/experiences/appointments";
 
 export const dynamic = "force-dynamic";
@@ -12,20 +14,12 @@ export default async function SpaClientsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-4xl leading-tight text-slate-950">Spa clients</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Preferences, staff notes, and appointment history for MassageBook-style client files.
-          </p>
-        </div>
-        <Link
-          href="/thepamperedsoul/bookings"
-          className="rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-[#eef2f6]"
-        >
-          Bookings
-        </Link>
-      </div>
+      <PageHeader
+        title="Spa clients"
+        titleClassName="text-slate-950"
+        description="Preferences, staff notes, and appointment history for MassageBook-style client files."
+        actions={<Button asChild variant="outline"><Link href="/thepamperedsoul/bookings">Bookings</Link></Button>}
+      />
 
       <SpaClientsBoard clients={clients} />
     </div>
