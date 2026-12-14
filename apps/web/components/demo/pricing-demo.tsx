@@ -469,8 +469,10 @@ function CatalogEditor({ rules, setRules, updateCatalog, version, history, histo
       <summary className="cursor-pointer">Advanced catalog rules</summary>
       <form className="mt-2 space-y-2" onSubmit={loadRules}>
         <button type="button" className={button} onClick={() => {
-          const { account: _account, venture: _venture, location: _location, blocks: _blocks, ...rest } = rules;
-          setAdvanced(JSON.stringify(rest, null, 2));
+          const { includedLocations, thresholds, annualDiscount, discounts, negotiatedFrom, enterpriseManual, recommendations } = rules;
+          setAdvanced(JSON.stringify({
+            includedLocations, thresholds, annualDiscount, discounts, negotiatedFrom, enterpriseManual, recommendations,
+          }, null, 2));
         }}>Load current advanced rules</button>
         <Field label="Thresholds, included locations, discounts, manual quote rules and recommendations (JSON)"><textarea className={input} rows={8} value={advanced} onChange={(e) => setAdvanced(e.target.value)} /></Field>
         {advancedError && <p role="alert">{advancedError}</p>}

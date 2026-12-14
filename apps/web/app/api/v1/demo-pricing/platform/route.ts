@@ -54,8 +54,8 @@ export function POST(request: Request) {
     const input = actionSchema.parse(await request.json());
     return demoTransaction(async (tx) => {
       if (input.action === "manualQuote") {
-        const { action: _action, ...quote } = input;
-        return { quote: await tx.demoNegotiatedQuote.create({ data: { ...quote, actor } }) };
+        const { accountName, notes, amountCents, interval } = input;
+        return { quote: await tx.demoNegotiatedQuote.create({ data: { accountName, notes, amountCents, interval, actor } }) };
       }
       const current = await getCatalog(tx);
       if (current.version !== input.version) throw new DemoError("Rates changed. Reload before publishing.", 409);

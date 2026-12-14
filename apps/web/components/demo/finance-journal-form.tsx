@@ -9,7 +9,9 @@ import { button, Field, input, panel, primary, today } from "./demo-ui";
 type Line = { key: string; accountCode: string; debitCents: number; creditCents: number };
 type OpeningInvoice = { key: string; kind: "invoice" | "bill"; reference: string; party: string; issueDate: string; dueDate: string; description: string; amountCents: number };
 const blankLine = (key: string): Line => ({ key, accountCode: "", debitCents: 0, creditCents: 0 });
-const submissionLines = (lines: Line[]) => lines.map(({ key: _key, ...line }) => line);
+const submissionLines = (lines: Line[]) => lines.map(({ accountCode, debitCents, creditCents }) => ({
+  accountCode, debitCents, creditCents,
+}));
 const controlled = new Set(["1100", "2000"]);
 
 function JournalLines({ accounts, lines, setLines }: { accounts: DemoLedgerAccount[]; lines: Line[]; setLines: (lines: Line[]) => void }) {

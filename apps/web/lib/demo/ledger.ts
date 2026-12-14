@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@/generated/demo-client";
 import type { z } from "zod";
 import { ledgerCodes as codes } from "./chart";
 import { requireFinanceWrite, type FinanceBook } from "./finance-access";
