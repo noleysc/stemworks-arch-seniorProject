@@ -32,8 +32,8 @@ export function describeTier(thresholds: Catalog["thresholds"], index: number) {
 export function CatalogDescription({ children, text }: { children: string; text: string }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const pointerType = useRef<string>();
   const [anchor, setAnchor] = useState<{ left: number; top: number; bottom: number }>();
-  const [pinned, setPinned] = useState(false);
 
   function position() {
     const bounds = trigger.current?.getBoundingClientRect();
@@ -49,16 +49,22 @@ export function CatalogDescription({ children, text }: { children: string; text:
   const open = Boolean(anchor);
   useEffect(() => {
     if (!open) return;
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !trigger.current?.contains(event.target)) hide();
+    }
+    window.addEventListener("resize", hide);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("blur", hide);
+    document.addEventListener("pointerdown", dismissOutside, true);
     return () => {
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", hide);
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("blur", hide);
+      document.removeEventListener("pointerdown", dismissOutside, true);
     };
   }, [open]);
 
   function hide() {
-    setPinned(false);
     setAnchor(undefined);
   }
 
@@ -70,13 +76,17 @@ export function CatalogDescription({ children, text }: { children: string; text:
       className="cursor-help rounded-sm text-left font-semibold decoration-dotted underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       aria-describedby={anchor ? id : undefined}
       onPointerEnter={(event) => { if (event.pointerType === "mouse") position(); }}
-      onPointerLeave={() => { if (!pinned && document.activeElement !== trigger.current) hide(); }}
-      onFocus={position}
+      onPointerLeave={(event) => { if (event.pointerType === "mouse") hide(); }}
+      onPointerDown={(event) => { pointerType.current = event.pointerType; }}
+      onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) position(); }}
       onBlur={hide}
-      onClick={() => {
-        if (pinned) { hide(); return; }
-        position();
-        setPinned(true);
+      onClick={(event) => {
+        if (event.detail === 0) {
+          position();
+        } else if (pointerType.current === "touch" || pointerType.current === "pen") {
+          if (anchor) hide();
+          else position();
+        }
       }}
       onKeyDown={(event) => { if (event.key === "Escape") hide(); }}
     >
