@@ -3,6 +3,7 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 
 import { changePassword } from "@/app/account-actions";
@@ -63,10 +64,12 @@ export function ChangePasswordDialog({
   surface,
   className,
   disabled,
+  requiresEmailSignIn = false,
 }: {
   surface: PasswordChangeSurface;
   className?: string;
   disabled?: boolean;
+  requiresEmailSignIn?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -95,6 +98,10 @@ export function ChangePasswordDialog({
     }
   }
 
+  const description = requiresEmailSignIn
+    ? "This demo session doesn’t use a password. Sign in with your account email to change your password."
+    : changed ? "Your password has been changed." : "Enter your current password, then enter your new password twice.";
+
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => {
       if (pending) return;
@@ -109,10 +116,12 @@ export function ChangePasswordDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto rounded-2xl bg-white">
         <DialogTitle>Change password</DialogTitle>
-        <DialogDescription aria-live="polite">
-          {changed ? "Your password has been changed." : "Enter your current password, then enter your new password twice."}
-        </DialogDescription>
-        {changed ? (
+        <DialogDescription aria-live="polite">{description}</DialogDescription>
+        {requiresEmailSignIn ? (
+          <Button asChild className="justify-self-start">
+            <Link href="/login?logout=1" prefetch={false}>Sign in with email</Link>
+          </Button>
+        ) : changed ? (
           <DialogClose asChild>
             <Button type="button" className="justify-self-start">Done</Button>
           </DialogClose>

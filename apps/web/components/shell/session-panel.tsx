@@ -16,7 +16,7 @@ export function SessionPanel({
   appOwner,
   actionsOnly = false,
   pricingDemo = false,
-  canChangePassword,
+  hasPasswordAccount,
   persona,
   ventureName,
 }: {
@@ -24,7 +24,7 @@ export function SessionPanel({
   appOwner: boolean;
   actionsOnly?: boolean;
   pricingDemo?: boolean;
-  canChangePassword: boolean;
+  hasPasswordAccount: boolean;
   persona: string;
   ventureName: string;
 }) {
@@ -94,9 +94,12 @@ export function SessionPanel({
           </section>
         )}
         <div className={actionsOnly ? "flex flex-wrap justify-center gap-2" : "grid grid-cols-2 gap-2"}>
-          {canChangePassword && (
-            <ChangePasswordDialog surface="desk" disabled={pending} className={accountAction} />
-          )}
+          <ChangePasswordDialog
+            surface="desk"
+            requiresEmailSignIn={!hasPasswordAccount}
+            disabled={pending}
+            className={accountAction}
+          />
           <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void signOut()} className={actionsOnly ? undefined : "col-start-2"}>
             Sign out
           </Button>

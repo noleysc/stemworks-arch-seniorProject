@@ -32,7 +32,7 @@ export function LoginGate() {
   });
   const ventures = listVentures();
   const roles = venture ? listRoles(venture) : [];
-  const staffMode = !loadingMeta && Boolean(meta.staffAuthRequired);
+  const showEmailSignIn = !loadingMeta && Boolean(meta.supabaseConfigured || meta.staffAuthRequired);
   const showDemo = !loadingMeta && Boolean(meta.demoLoginAllowed);
 
   useEffect(() => {
@@ -100,16 +100,16 @@ export function LoginGate() {
         <h1 className="mt-2 font-display text-4xl text-stone-950 sm:text-5xl">Sign in</h1>
         {loadingMeta ? (
           <p role="status" className="mt-3 text-sm text-stone-500">Loading sign-in…</p>
-        ) : staffMode || showDemo ? (
+        ) : showEmailSignIn || showDemo ? (
           <p className="mt-3 max-w-md text-sm leading-relaxed text-stone-600">
-            {staffMode
-              ? "Staff and vendors use their Stemworks account. Guests keep using public event links—no account needed."
+            {showEmailSignIn
+              ? "Use your Stemworks account email and password. Public event links still work without an account."
               : "Choose a venture and role for the local demo desk, or enter as app owner."}
           </p>
         ) : null}
       </header>
 
-      {staffMode ? (
+      {showEmailSignIn ? (
         <form
           className="mt-6 max-w-md space-y-4"
           onSubmit={(event) => {
@@ -154,18 +154,18 @@ export function LoginGate() {
             {pending ? "Signing in…" : "Sign in"}
           </button>
           {!meta.supabaseConfigured ? (
-            <p className="text-sm text-amber-800">Staff sign-in needs Supabase URL and anon key on this deployment.</p>
+            <p className="text-sm text-amber-800">Email sign-in hasn’t been configured for this deployment.</p>
           ) : null}
         </form>
       ) : null}
 
       {showDemo ? (
         <>
-          {staffMode ? (
+          {showEmailSignIn ? (
             <p className="mt-8 border-t border-stone-200 pt-6 text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">Demo desk</p>
           ) : null}
 
-          <section className={cn("space-y-3", staffMode ? "mt-4" : "mt-6")}>
+          <section className={cn("space-y-3", showEmailSignIn ? "mt-4" : "mt-6")}>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">1 · Venture</p>
             <div className="grid gap-3 sm:grid-cols-3">
               {ventures.map((item) => (

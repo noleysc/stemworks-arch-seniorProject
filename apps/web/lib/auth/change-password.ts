@@ -26,6 +26,7 @@ export async function changeAccountPassword(
 
   const signInAgain = { error: "Sign in again to change your password." };
   const unavailable = { error: "Couldn’t change your password right now. Try again shortly." };
+  if (account.surface === "desk" && !account.staffEmail) return signInAgain;
   const { data: { user }, error: sessionError } = await currentAuth.getUser();
   if (sessionError && (sessionError.status ?? 0) >= 500) return unavailable;
   const email = user?.email?.trim().toLowerCase();

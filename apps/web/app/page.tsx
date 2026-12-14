@@ -26,7 +26,7 @@ export default function RootPage() {
               appOwner
               actionsOnly
               pricingDemo={Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL)}
-              canChangePassword={Boolean(session.staffEmail)}
+              hasPasswordAccount={Boolean(session.staffEmail)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}
             />

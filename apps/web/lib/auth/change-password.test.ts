@@ -66,6 +66,23 @@ test("desk password change requires the Supabase identity to match the desk acco
   assert.equal(fresh.signInWithPassword.mock.callCount(), 0);
 });
 
+test("a demo role without an email session cannot change a password", async () => {
+  const { current, fresh } = authClients();
+  const result = await changeAccountPassword(passwordForm(), current, fresh, { surface: "desk" });
+
+  assert.deepEqual(result, { error: "Sign in again to change your password." });
+  assert.equal(current.getUser.mock.callCount(), 0);
+  assert.equal(fresh.updateUser.mock.callCount(), 0);
+});
+
+test("a password-backed desk account can change its own password", async () => {
+  const { current, fresh } = authClients();
+  const result = await changeAccountPassword(passwordForm(), current, fresh, desk);
+
+  assert.deepEqual(result, { ok: true });
+  assert.equal(fresh.updateUser.mock.callCount(), 1);
+});
+
 test("a signed-out Messaging user cannot start a password change", async () => {
   const { current, fresh } = authClients();
   current.getUser.mock.mockImplementation(async () => ({

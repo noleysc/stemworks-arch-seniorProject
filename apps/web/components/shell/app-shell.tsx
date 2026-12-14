@@ -20,7 +20,7 @@ export function AppShell({
   definition: sessionDefinition,
   appOwner,
   pricingDemo,
-  canChangePassword,
+  hasPasswordAccount,
   children,
 }: {
   role: AppRole;
@@ -28,7 +28,7 @@ export function AppShell({
   definition: RoleDefinition;
   appOwner: boolean;
   pricingDemo?: boolean;
-  canChangePassword: boolean;
+  hasPasswordAccount: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -77,7 +77,7 @@ export function AppShell({
               role={role}
               appOwner={appOwner}
               pricingDemo={pricingDemo}
-              canChangePassword={canChangePassword}
+              hasPasswordAccount={hasPasswordAccount}
               persona={definition.persona}
               ventureName={definition.ventureName}
             />
@@ -105,7 +105,7 @@ export function AppShell({
                 role={role}
                 appOwner={appOwner}
                 pricingDemo={pricingDemo}
-                canChangePassword={canChangePassword}
+                hasPasswordAccount={hasPasswordAccount}
                 persona={definition.persona}
                 ventureName={definition.ventureName}
               />
