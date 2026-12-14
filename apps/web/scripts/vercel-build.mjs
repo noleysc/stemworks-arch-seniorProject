@@ -53,6 +53,7 @@ if (isHostedBuild) {
 }
 
 run(prisma, ["generate"]);
+run(prisma, ["generate", "--schema", "prisma/demo.prisma"]);
 
 // Hosted builds have real DATABASE_URL / DIRECT_URL; sync schema before Next build.
 if (isHostedBuild) {

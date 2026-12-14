@@ -1,0 +1,92 @@
+/* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
+
+import { Prisma, PrismaClient } from "@/generated/demo-client";
+import { getDemoSession, readSessionFromRequest, type DemoSessionState } from "@/lib/auth/session";
+import { getVenture } from "@/lib/auth/ventures";
+import { ZodError } from "zod";
+
+export class DemoError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+export function demoEnabled() {
+  return Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL);
+}
+
+let client: PrismaClient | undefined;
+export function demoDatabase() {
+  if (!demoEnabled()) throw new DemoError("The isolated pricing and finance demo is disabled.", 404);
+  const url = new URL(process.env.STEMWORKS_DEMO_DATABASE_URL!);
+  if (!["postgresql:", "postgres:"].includes(url.protocol) ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.pathname !== "/stemworks_pricing_demo" || process.env.VERCEL === "1") {
+    throw new DemoError("The demo requires a local stemworks_pricing_demo database.", 503);
+  }
+  client ??= new PrismaClient({ datasourceUrl: url.href });
+  return client;
+}
+
+export async function demoTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await demoDatabase().$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      // Some concurrent upserts surface a unique constraint rather than a serialization error.
+      if (attempt >= 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          !["P2034", "P2002"].includes(error.code)) throw error;
+    }
+  }
+}
+
+export function requirePlatformOwner(session: DemoSessionState) {
+  if (!session.signedIn) throw new DemoError("Sign in to continue.", 401);
+  if (!session.appOwner) throw new DemoError("Only Stemworks app owners can manage platform pricing.", 403);
+  return session.staffEmail ?? "demo:app-owner";
+}
+
+export function requireAccountOwner(session: DemoSessionState) {
+  if (!session.signedIn) throw new DemoError("Sign in to continue.", 401);
+  if (session.appOwner || session.role !== "owner") throw new DemoError("Sign in as the customer account owner.", 403);
+}
+
+export function customerActor(session: DemoSessionState) {
+  return session.staffEmail ?? `demo:${session.role}`;
+}
+
+export function accountName(session: DemoSessionState) {
+  return getVenture(session.activeVenture).name;
+}
+
+export function demoPageSession() {
+  return getDemoSession();
+}
+
+export async function demoEndpoint<T>(
+  request: Request,
+  handler: (session: DemoSessionState) => Promise<T>,
+) {
+  try {
+    if (!demoEnabled()) throw new DemoError("The isolated pricing and finance demo is disabled.", 404);
+    const origin = request.headers.get("origin");
+    if (request.method !== "GET" && (request.headers.get("sec-fetch-site") === "cross-site" ||
+        (origin && new URL(origin).host !== (request.headers.get("host") ?? new URL(request.url).host)))) {
+      throw new DemoError("Send changes from the Stemworks app.", 403);
+    }
+    const session = readSessionFromRequest(request);
+    if (!session.signedIn) throw new DemoError("Sign in to continue.", 401);
+    return Response.json(await handler(session), { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof ZodError) return publicError(error.issues[0]?.message ?? "Invalid input.", 400);
+    if (error instanceof DemoError) return publicError(error.message, error.status);
+    if (error instanceof SyntaxError) return publicError("Send a valid JSON request.", 400);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return publicError("That identifier is already in use.", 409);
+    }
+    console.error("Pricing/finance demo request failed", error instanceof Prisma.PrismaClientKnownRequestError ? error.code : error instanceof Error ? error.name : "unknown");
+    return publicError("The demo could not complete that request.", 500);
+  }
+}
+
+function publicError(message: string, status: number) {
+  return Response.json({ publicError: true, error: message }, { status, headers: { "Cache-Control": "no-store" } });
+}

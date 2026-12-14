@@ -2,6 +2,7 @@
 
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
@@ -15,6 +16,7 @@ export function SessionPanel({
   viewedVenture = venture,
   appOwner,
   actionsOnly = false,
+  pricingDemo = false,
   canChangePassword,
   persona,
   ventureName,
@@ -24,6 +26,7 @@ export function SessionPanel({
   viewedVenture?: VentureKey;
   appOwner: boolean;
   actionsOnly?: boolean;
+  pricingDemo?: boolean;
   canChangePassword: boolean;
   persona: string;
   ventureName: string;
@@ -99,11 +102,19 @@ export function SessionPanel({
                 {item.shortName}
               </button>
             ))}
+            {pricingDemo && <Link href="/platform/pricing" className={actionClassName}>Pricing calculator</Link>}
           </div>
         </div>
       ) : null}
 
       <div className={actionsOnly ? "flex flex-wrap justify-center gap-3" : "space-y-3"}>
+        {actionsOnly && appOwner && pricingDemo && <Link href="/platform/pricing" className={actionClassName}>Pricing calculator</Link>}
+        {!actionsOnly && !appOwner && role === "owner" && pricingDemo && (
+          <div className="grid gap-2">
+            <Link href="/account/pricing" className={actionClassName}>Subscription & pricing</Link>
+            <Link href="/account/finance" className={actionClassName}>Financial Management</Link>
+          </div>
+        )}
         {canChangePassword && (
           <ChangePasswordDialog surface="desk" disabled={pending} className={actionClassName} />
         )}

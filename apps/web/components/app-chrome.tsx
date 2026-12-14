@@ -14,6 +14,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       venture={session.activeVenture}
       definition={session.definition}
       appOwner={session.appOwner}
+      pricingDemo={Boolean(process.env.STEMWORKS_DEMO_DATABASE_URL)}
       canChangePassword={Boolean(session.staffEmail)}
     >
       {children}

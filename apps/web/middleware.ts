@@ -38,6 +38,8 @@ function isPublicApi(pathname: string, method: string) {
 
 function staffApiAccess(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
+  // Demo routes use account and finance grants rather than desk-operating permissions.
+  if (pathname.startsWith("/api/v1/demo-pricing/") || pathname.startsWith("/api/v1/financial/")) return NextResponse.next();
   if (!staffAuthRequired() || isPublicApi(pathname, request.method)) return NextResponse.next();
   const session = readSessionFromCookieStore(request.cookies);
   if (!session.signedIn) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });

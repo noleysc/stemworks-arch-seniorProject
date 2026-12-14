@@ -1,0 +1,254 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/demo-client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("STEMWORKS_DEMO_DATABASE_URL")
+}
+
+// Demo pricing and finance are accessed only through the isolated demo datasource.
+model DemoPricingCatalog {
+  version   Int      @id
+  rules     Json
+  actor     String
+  createdAt DateTime @default(now())
+}
+
+model DemoCommercialAccount {
+  key          String              @id
+  clock        DateTime?
+  subscription DemoSubscription?
+  finance      DemoLegalEntity?
+  grants       DemoFinanceGrant[]
+  changes      DemoSubscriptionChange[]
+}
+
+model DemoSubscription {
+  accountKey      String                @id
+  account         DemoCommercialAccount @relation(fields: [accountKey], references: [key])
+  catalogVersion  Int
+  interval        String
+  effective       Json
+  pending         Json?
+  pendingInterval String?
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          String
+  revision        Int                   @default(1)
+}
+
+model DemoSubscriptionChange {
+  id          String                @id @default(uuid())
+  accountKey  String
+  account     DemoCommercialAccount @relation(fields: [accountKey], references: [key])
+  action      String
+  actor       String
+  details     Json
+  createdAt   DateTime              @default(now())
+  @@index([accountKey, createdAt])
+}
+
+model DemoNegotiatedQuote {
+  id          String   @id @default(uuid())
+  accountName String
+  notes       String
+  amountCents Int
+  interval    String
+  actor       String
+  createdAt   DateTime @default(now())
+}
+
+model DemoFinanceGrant {
+  accountKey String
+  account    DemoCommercialAccount @relation(fields: [accountKey], references: [key])
+  email      String
+  role       String
+  @@id([accountKey, email])
+}
+
+model DemoLegalEntity {
+  id          String                @id @default(uuid())
+  accountKey  String                @unique
+  account     DemoCommercialAccount @relation(fields: [accountKey], references: [key])
+  name        String
+  baseCurrency String               @default("USD")
+  timeZone    String                @default("UTC")
+  fiscalMonth Int                   @default(1)
+  fiscalDay   Int                   @default(1)
+  openingDate DateTime?             @db.Date
+  updatedAt   DateTime              @updatedAt
+  createdAt   DateTime              @default(now())
+  accounts    DemoLedgerAccount[]
+  entries     DemoJournalEntry[]
+  invoices    DemoInvoice[]
+  payments    DemoAccountingPayment[]
+  events      DemoFinancialEvent[]
+  periods     DemoAccountingPeriod[]
+  bankAccounts DemoBankAccount[]
+  bank        DemoBankItem[]
+  audit       DemoFinancialAudit[]
+}
+
+model DemoLedgerAccount {
+  entityId      String
+  entity        DemoLegalEntity @relation(fields: [entityId], references: [id])
+  code          String
+  name          String
+  type          String
+  active        Boolean         @default(true)
+  parentCode    String?
+  parent        DemoLedgerAccount? @relation("DemoAccountTree", fields: [entityId, parentCode], references: [entityId, code])
+  children      DemoLedgerAccount[] @relation("DemoAccountTree")
+  description   String?
+  taxClass      String?
+  cashFlowClass String?
+  lines         DemoJournalLine[]
+  @@id([entityId, code])
+}
+
+model DemoJournalEntry {
+  id           String            @default(uuid())
+  entityId     String
+  entity       DemoLegalEntity   @relation(fields: [entityId], references: [id])
+  number       Int
+  source       String
+  sourceId     String
+  transactionDate DateTime       @db.Date
+  postingDate  DateTime          @db.Date
+  description  String
+  type         String
+  status       String
+  actor        String
+  approvedBy   String?
+  reversalOfId String?
+  reversalOf   DemoJournalEntry? @relation("DemoReversal", fields: [entityId, reversalOfId], references: [entityId, id])
+  reversal     DemoJournalEntry[] @relation("DemoReversal")
+  lines        DemoJournalLine[]
+  createdAt    DateTime          @default(now())
+  @@id([entityId, id])
+  @@unique([entityId, number])
+  @@unique([entityId, source, sourceId])
+  @@index([entityId, postingDate])
+}
+
+model DemoJournalLine {
+  id          String           @id @default(uuid())
+  entityId    String
+  entryId     String
+  entry       DemoJournalEntry @relation(fields: [entityId, entryId], references: [entityId, id])
+  accountCode String
+  account     DemoLedgerAccount @relation(fields: [entityId, accountCode], references: [entityId, code])
+  debitCents  Int
+  creditCents Int
+  description String?
+  ventureRef  String?
+  @@index([entityId, entryId])
+}
+
+model DemoInvoice {
+  id           String                  @default(uuid())
+  entityId     String
+  entity       DemoLegalEntity         @relation(fields: [entityId], references: [id])
+  party        String
+  kind         String
+  reference    String
+  issueDate    DateTime                @db.Date
+  dueDate      DateTime                @db.Date
+  amountCents  Int
+  opening      Boolean                 @default(false)
+  payments     DemoAccountingPayment[]
+  lines        DemoInvoiceLine[]
+  @@id([entityId, id])
+  @@unique([entityId, kind, reference])
+}
+
+model DemoInvoiceLine {
+  id          String      @id @default(uuid())
+  entityId    String
+  invoiceId   String
+  invoice     DemoInvoice @relation(fields: [entityId, invoiceId], references: [entityId, id])
+  description String
+  amountCents Int
+  @@index([entityId, invoiceId])
+}
+
+model DemoAccountingPayment {
+  id           String                  @default(uuid())
+  entityId     String
+  entity       DemoLegalEntity         @relation(fields: [entityId], references: [id])
+  reference    String
+  kind         String
+  date         DateTime                @db.Date
+  amountCents  Int
+  invoiceId    String?
+  invoice      DemoInvoice?            @relation(fields: [entityId, invoiceId], references: [entityId, id])
+  originalId   String?
+  original     DemoAccountingPayment? @relation("DemoRefund", fields: [entityId, originalId], references: [entityId, id])
+  refunds      DemoAccountingPayment[] @relation("DemoRefund")
+  bankItem     DemoBankItem[]
+  @@id([entityId, id])
+  @@unique([entityId, reference])
+}
+
+model DemoFinancialEvent {
+  entityId     String
+  entity       DemoLegalEntity @relation(fields: [entityId], references: [id])
+  eventId      String
+  eventType    String
+  payload      Json
+  status       String
+  error        String?
+  createdAt    DateTime         @default(now())
+  @@id([entityId, eventId])
+}
+
+model DemoAccountingPeriod {
+  entityId String
+  entity   DemoLegalEntity @relation(fields: [entityId], references: [id])
+  month    String
+  status   String
+  @@id([entityId, month])
+}
+
+model DemoBankAccount {
+  entityId String
+  entity   DemoLegalEntity @relation(fields: [entityId], references: [id])
+  key      String
+  name     String
+  items    DemoBankItem[]
+  @@id([entityId, key])
+}
+
+model DemoBankItem {
+  id             String                 @default(uuid())
+  entityId       String
+  entity         DemoLegalEntity        @relation(fields: [entityId], references: [id])
+  accountKey     String
+  account        DemoBankAccount        @relation(fields: [entityId, accountKey], references: [entityId, key])
+  reference      String
+  paymentRef     String?
+  description    String
+  date           DateTime               @db.Date
+  amountCents    Int
+  matchedPaymentId String?
+  matchedPayment DemoAccountingPayment? @relation(fields: [entityId, matchedPaymentId], references: [entityId, id])
+  matchedBy      String?
+  matchedAt      DateTime?
+  @@id([entityId, id])
+  @@unique([entityId, reference])
+  @@unique([entityId, matchedPaymentId])
+}
+
+model DemoFinancialAudit {
+  id        String          @id @default(uuid())
+  entityId  String
+  entity    DemoLegalEntity @relation(fields: [entityId], references: [id])
+  actor     String
+  action    String
+  target    String
+  createdAt DateTime        @default(now())
+  @@index([entityId, createdAt])
+}
+

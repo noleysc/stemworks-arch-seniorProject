@@ -16,6 +16,7 @@ export function AppShell({
   venture,
   definition: sessionDefinition,
   appOwner,
+  pricingDemo,
   canChangePassword,
   children,
 }: {
@@ -23,6 +24,7 @@ export function AppShell({
   venture: VentureKey;
   definition: RoleDefinition;
   appOwner: boolean;
+  pricingDemo?: boolean;
   canChangePassword: boolean;
   children: React.ReactNode;
 }) {
@@ -75,6 +77,7 @@ export function AppShell({
               venture={venture}
               viewedVenture={viewedVenture}
               appOwner={appOwner}
+              pricingDemo={pricingDemo}
               canChangePassword={canChangePassword}
               persona={definition.persona}
               ventureName={definition.ventureName}
@@ -124,6 +127,7 @@ export function AppShell({
                 venture={venture}
                 viewedVenture={viewedVenture}
                 appOwner={appOwner}
+                pricingDemo={pricingDemo}
                 canChangePassword={canChangePassword}
                 persona={definition.persona}
                 ventureName={definition.ventureName}

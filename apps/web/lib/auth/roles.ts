@@ -250,6 +250,7 @@ export function usesAppShell(pathname: string): boolean {
   if (pathname.startsWith("/e/")) return false;
   if (pathname === "/book" || pathname.startsWith("/book/")) return false;
   return (
+    pathname === "/platform/pricing" || pathname === "/account/pricing" || pathname === "/account/finance" ||
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/portal") ||
     pathname.startsWith("/vendor") ||
@@ -268,6 +269,8 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export function roleAllowsPath(role: AppRole, pathname: string, venture: VentureKey): boolean {
+  if (pathname === "/account/pricing") return role === "owner";
+  if (pathname === "/account/finance") return role === "owner" || role === "employee";
   if (pathname.startsWith("/e/")) return true;
   if (pathname === "/book" || pathname.startsWith("/book/")) {
     return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "employee");
@@ -321,6 +324,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
 export function appOwnerAllowsPath(pathname: string): boolean {
   if (isPublicPath(pathname)) return true;
   return (
+    pathname === "/platform/pricing" ||
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/portal") ||
     pathname.startsWith("/vendor") ||
