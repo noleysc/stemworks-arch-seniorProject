@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { outletLabel, statusLabel } from "@/lib/catalog";
 import { listBookings } from "@/lib/bookings";
+import { getDemoSession } from "@/lib/auth/session";
 import { businessToday, formatDate, formatTime, formatTimeZone } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import { loadRentalAggregate } from "@/lib/rentals";
@@ -12,6 +13,7 @@ import { loadRentalAggregate } from "@/lib/rentals";
 export const dynamic = "force-dynamic";
 
 export default async function TodayPage() {
+  const showTotals = getDemoSession().definition.canSeeMoney;
   const today = businessToday();
   const [aggregate, bookings] = await Promise.all([loadRentalAggregate(today), listBookings()]);
   const open = bookings.filter((booking) => booking.status !== "completed" && booking.status !== "cancelled");
@@ -28,8 +30,8 @@ export default async function TodayPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Open rentals" value={String(aggregate.rentals.openCount)} detail="all sources" href="/luminary/rooms" />
-        <Stat label="Confirmed" value={formatMoney(aggregate.rentals.confirmedCents)} detail="open confirmed and in house" href="/luminary/rooms" />
-        <Stat label="Potential" value={formatMoney(aggregate.rentals.potentialCents)} detail="confirmed plus inquiries" href="/luminary/rooms" />
+        {showTotals && <Stat label="Confirmed" value={formatMoney(aggregate.rentals.confirmedCents)} detail="open confirmed and in house" href="/luminary/rooms" />}
+        {showTotals && <Stat label="Potential" value={formatMoney(aggregate.rentals.potentialCents)} detail="confirmed plus inquiries" href="/luminary/rooms" />}
       </div>
 
       <section className="grid gap-3 sm:grid-cols-2">
@@ -41,7 +43,7 @@ export default async function TodayPage() {
           >
             <p className="text-xs uppercase tracking-[0.16em] text-stone-500">{source.label}</p>
             <p className="mt-2 font-display text-3xl">{source.openCount}</p>
-            <p className="text-sm text-stone-500">open rentals · {formatMoney(source.confirmedCents)} confirmed</p>
+            <p className="text-sm text-stone-500">open rentals{showTotals && ` · ${formatMoney(source.confirmedCents)} confirmed`}</p>
           </Link>
         ))}
       </section>

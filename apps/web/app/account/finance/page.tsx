@@ -7,6 +7,6 @@ import { hasPricingFinanceSession } from "@/lib/demo/server";
 
 export default function FinancePage() {
   const session = getDemoSession();
-  if (!hasPricingFinanceSession(session) || session.appOwner || !["owner", "employee"].includes(session.role)) redirect("/login");
+  if (!hasPricingFinanceSession(session) || session.appOwner || !["owner", "manager", "employee"].includes(session.role)) redirect("/login");
   return <FinanceDemo accountOwner={session.role === "owner"} />;
 }

@@ -19,8 +19,9 @@ import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/
 export async function EventsDesk({ desk }: { desk: EventDesk }) {
   const config = EVENT_DESKS[desk];
   const venture = await eventVenture(desk);
-  const canCreate = canUseEventDesk(getDemoSession(), desk, true);
-  const needsSignIn = canCreate && liveMessagingAuthRequired(desk) && !(await messagingIdentity(desk))?.operator;
+  const session = getDemoSession();
+  const canCreate = canUseEventDesk(session, desk, true);
+  const needsSignIn = canCreate && !session.staffId && liveMessagingAuthRequired(desk) && !(await messagingIdentity(desk))?.operator;
   const events = await listExperienceEvents(desk);
   const scorecard = events[0] && canCreate ? await eventScorecard(events[0].slug, desk) : null;
   const latest = events[0] ?? null;

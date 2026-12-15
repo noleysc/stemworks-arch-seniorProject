@@ -81,7 +81,7 @@ test("membershipForEmail and sessionFromMembership build desk sessions", () => {
   assert.equal(membershipForEmail("missing@example.com"), null);
 });
 
-test("staff-only desks require a valid signed session and leave guest checkout public", () => {
+test("staff-only desks require a valid signed session and leave guest checkout public", async () => {
   process.env.STAFF_AUTH_REQUIRED = "true";
   process.env.ALLOW_DEMO_LOGIN = "false";
   process.env.STAFF_SESSION_SECRET = "test-only-staff-session-secret";
@@ -100,11 +100,35 @@ test("staff-only desks require a valid signed session and leave guest checkout p
     const headers = value ? { cookie: `${cookie.name}=${encodeURIComponent(value)}` } : undefined;
     return middleware(new NextRequest(`http://localhost${path}`, { method, headers }));
   }
-  assert.equal(visit("/api/experiences/appointments", "GET", JSON.stringify(state)).status, 401);
-  assert.equal(visit("/api/experiences/appointments", "GET", cookie.value).headers.get("x-middleware-next"), "1");
-  assert.equal(visit("/api/jade/orders", "GET", cookie.value).status, 403);
-  assert.equal(visit("/api/experiences/events/public-event/rsvp", "POST").headers.get("x-middleware-next"), "1");
+  assert.equal((await visit("/api/experiences/appointments", "GET", JSON.stringify(state))).status, 401);
+  assert.equal((await visit("/api/experiences/appointments", "GET", cookie.value)).headers.get("x-middleware-next"), "1");
+  assert.equal((await visit("/api/jade/orders", "GET", cookie.value)).status, 403);
+  assert.equal((await visit("/api/experiences/events/public-event/rsvp", "POST")).headers.get("x-middleware-next"), "1");
 
   process.env.STAFF_MEMBERSHIPS = "{}";
   assert.equal(parseSessionCookie(cookie.value).signedIn, false);
+});
+
+test("a managed desk session stops working as soon as its live membership is revoked", async (context) => {
+  const id = "2076618c-61c7-4b77-95dd-145829ee2301";
+  const env = process.env;
+  process.env = {
+    ...env, STAFF_AUTH_REQUIRED: "true", ALLOW_DEMO_LOGIN: "false", STAFF_SESSION_SECRET: "test-secret",
+    NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example.com", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+  };
+  let status = "active";
+  context.mock.method(globalThis, "fetch", async () => Response.json([{ auth_id: id, status }]));
+  try {
+    const cookie = sessionCookieOptions({
+      signedIn: true, appOwner: false, role: "manager", activeVenture: "diaz_ventures",
+      staffEmail: "manager@example.com", staffId: id,
+    });
+    const headers = { cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}` };
+    assert.equal((await middleware(new NextRequest("http://localhost/api/jade/orders", { headers }))).headers.get("x-middleware-next"), "1");
+    status = "revoked";
+    assert.equal((await middleware(new NextRequest("http://localhost/api/jade/orders", { headers }))).status, 401);
+    assert.equal((await middleware(new NextRequest("http://localhost/jade", { headers }))).headers.get("location"), "http://localhost/login?logout=1");
+  } finally {
+    process.env = env;
+  }
 });

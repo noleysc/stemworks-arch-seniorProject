@@ -23,7 +23,7 @@ export default async function PamperedSoulHomePage() {
   const [events, appointments, scorecard] = await Promise.all([
     listExperienceEvents(),
     listAppointments(),
-    eventScorecard(),
+    definition.canSeeMoney ? eventScorecard() : null,
   ]);
 
   const openInvites = events.filter((event) => event.status === "open" || event.status === "full");
@@ -61,11 +61,11 @@ export default async function PamperedSoulHomePage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Tickets sold" value={String(scorecard?.ticketsSold ?? 0)} />
-        <Stat
+        <Stat label="Tickets sold" value={String(scorecard?.ticketsSold ?? nextEvent?.ticketCount ?? 0)} />
+        {definition.canSeeMoney && <Stat
           label="Ticket revenue"
           value={formatMoney(scorecard?.ticketRevenueCents ?? 0)}
-        />
+        />}
         <Stat
           label="Spa appointments"
           value={String(appointments.length)}

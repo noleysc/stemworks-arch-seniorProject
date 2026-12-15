@@ -20,6 +20,7 @@ type SessionMeta = {
 export function LoginGate() {
   const [pending, setPending] = useState(false);
   const [loadingMeta, setLoadingMeta] = useState(true);
+  const [passwordCreated, setPasswordCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [venture, setVenture] = useState<VentureKey | null>(null);
   const [role, setRole] = useState<AppRole | null>(null);
@@ -36,6 +37,7 @@ export function LoginGate() {
   const showDemo = !loadingMeta && Boolean(meta.demoLoginAllowed);
 
   useEffect(() => {
+    setPasswordCreated(new URLSearchParams(window.location.search).get("password") === "created");
     const restore = () => setPending(false);
     window.addEventListener("pageshow", restore);
     return () => window.removeEventListener("pageshow", restore);
@@ -108,6 +110,7 @@ export function LoginGate() {
           </p>
         ) : null}
       </header>
+      {passwordCreated && <p role="status" className="mt-3 text-sm text-green-800">Password saved. Sign in with your new password.</p>}
 
       {showEmailSignIn ? (
         <form

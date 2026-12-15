@@ -17,7 +17,7 @@ export type FinanceBook = {
 
 export async function financeBook(tx: Prisma.TransactionClient, session: DemoSessionState): Promise<FinanceBook> {
   if (!session.signedIn) throw new DemoError("Sign in to continue.", 401);
-  if (session.appOwner || (session.role !== "owner" && session.role !== "employee")) {
+  if (session.appOwner || !["owner", "manager", "employee"].includes(session.role)) {
     throw new DemoError("A customer finance permission is required.", 403);
   }
   const actor = customerActor(session);

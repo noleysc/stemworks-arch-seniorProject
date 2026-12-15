@@ -6,6 +6,7 @@ import type { SetAllCookies } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 import { changeAccountPassword, type PasswordChangeSurface } from "@/lib/auth/change-password";
+import { managedAccountAccess } from "@/lib/auth/account-access";
 import { getDemoSession } from "@/lib/auth/session";
 import { messagingAuth } from "@/lib/experiences/messaging-auth";
 
@@ -16,6 +17,12 @@ export async function changePassword(surface: PasswordChangeSurface, form: FormD
     // Publish the fresh session only after the password update succeeds.
     const fresh = messagingAuth((values) => { pendingCookies = values; });
     if (!current || !fresh) return { error: "Password changes are temporarily unavailable." };
+    const { data: { user } } = await current.auth.getUser();
+    if (!user?.email) return { error: "Sign in again to change your password." };
+    const access = await managedAccountAccess(user.email, user.id);
+    if (access && (access.status !== "active" || access.auth_id !== user.id)) {
+      return { error: "This account cannot change its password here. Use Stemworks sign-in." };
+    }
 
     const result = await changeAccountPassword(form, current.auth, fresh.auth, {
       surface,

@@ -17,8 +17,9 @@ export const dynamic = "force-dynamic";
 
 export default async function JadeHomePage() {
   const venture = await ensureJadeFlowers();
+  const session = getDemoSession();
   const [totals, orders, skus, alerts] = await Promise.all([
-    productTotals(),
+    session.definition.canSeeMoney ? productTotals() : null,
     listOrders(),
     listSkus(),
     listReorderAlerts(),
@@ -31,12 +32,12 @@ export default async function JadeHomePage() {
         title={venture.name}
         titleClassName="text-emerald-950"
         eyebrow={`${venture.statusLabel} · prefix ${venture.prefixCode}`}
-        actions={canUseEventDesk(getDemoSession(), "jade", true) && <EditAppearanceLink desk="jade" />}
+        actions={canUseEventDesk(session, "jade", true) && <EditAppearanceLink desk="jade" />}
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Confirmed" value={formatMoney(totals.confirmedCents)} detail="processing, shipped, delivered" />
-        <Stat label="Potential" value={formatMoney(totals.potentialCents)} detail="confirmed plus pending" />
+        {totals && <Stat label="Confirmed" value={formatMoney(totals.confirmedCents)} detail="processing, shipped, delivered" />}
+        {totals && <Stat label="Potential" value={formatMoney(totals.potentialCents)} detail="confirmed plus pending" />}
         <Stat label="Open orders" value={String(open.length)} detail={`${skus.length} products`} href="/jade/orders" />
       </div>
 

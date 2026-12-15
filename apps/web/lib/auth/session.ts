@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/roles";
 import { isVentureKey, type VentureKey } from "@/lib/auth/ventures";
 import { demoLoginAllowed, membershipForEmail, sessionFromMembership } from "@/lib/auth/staff-memberships";
+import { managedAccountAccess } from "@/lib/auth/account-access";
 
 export { ROLE_COOKIE, SESSION_COOKIE };
 export const MESSAGING_AUTH_COOKIE = "stemworks-messaging-auth";
@@ -34,6 +35,7 @@ export type DemoSessionState = {
   activeVenture: VentureKey;
   role: AppRole;
   staffEmail?: string;
+  staffId?: string;
 };
 
 export type DemoSession = DemoSessionState & {
@@ -43,7 +45,7 @@ export type DemoSession = DemoSessionState & {
 
 export function canOperateVenture(state: DemoSessionState, venture: string) {
   return state.signedIn && (state.appOwner || (
-    state.activeVenture === venture && (state.role === "owner" || state.role === "employee")
+    state.activeVenture === venture && (state.role === "owner" || state.role === "manager" || state.role === "employee")
   ));
 }
 
@@ -78,13 +80,24 @@ function parseStaffSession(raw: string): DemoSessionState {
   }
   if (difference !== 0) return anonymousSession();
 
-  const { email, expires, activeVenture } = JSON.parse(payload);
+  const { email, expires, activeVenture, staffId, role, appOwner } = JSON.parse(payload);
   if (typeof email !== "string" || typeof expires !== "number" || expires <= Date.now()) return anonymousSession();
+  if (typeof staffId === "string" && isAppRole(role) && isVentureKey(activeVenture)) {
+    return { signedIn: true, appOwner: appOwner === true, activeVenture, role, staffEmail: email, staffId };
+  }
   const membership = membershipForEmail(email);
   if (!membership) return anonymousSession();
   const state = sessionFromMembership(membership);
   if (state.appOwner && isVentureKey(activeVenture)) state.activeVenture = activeVenture;
   return { ...state, staffEmail: email };
+}
+
+export async function validateStaffSession(state: DemoSessionState): Promise<DemoSessionState> {
+  if (!state.staffEmail) return state;
+  const access = await managedAccountAccess(state.staffEmail, state.staffId);
+  if (!access) return state.staffId ? anonymousSession() : state;
+  return access.status === "active" && state.staffId && access.auth_id === state.staffId
+    ? state : anonymousSession();
 }
 
 export function parseSessionCookie(raw: string | undefined): DemoSessionState {
@@ -173,6 +186,9 @@ export function sessionCookieOptions(state: DemoSessionState) {
       email: state.staffEmail,
       expires: Date.now() + STAFF_SESSION_MAX_AGE * 1000,
       activeVenture: state.activeVenture,
+      staffId: state.staffId,
+      role: state.role,
+      appOwner: state.appOwner,
     });
     value = `staff.${sessionSignature(secret, payload)}.${payload}`;
   }

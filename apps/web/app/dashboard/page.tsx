@@ -44,7 +44,7 @@ export default function DashboardPage({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">
-            {appOwner ? "App owner" : "Owner"} · {definition.persona} · {tenant.name}
+            {appOwner ? "App owner" : definition.label} · {definition.persona} · {tenant.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

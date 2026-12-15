@@ -2,6 +2,7 @@ import { createServerClient, type SetAllCookies } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { MESSAGING_AUTH_COOKIE } from "@/lib/auth/session";
+import { managedAccountAccess } from "@/lib/auth/account-access";
 import { PublicError } from "@/lib/experiences/errors";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 import { DEFAULT_EVENT_DESK, type EventDesk } from "@/lib/experiences/event-desks";
@@ -30,20 +31,27 @@ export function messagingAuth(setAll?: SetAllCookies) {
   });
 }
 
+export function configuredMessagingVendor(id: string, desk: EventDesk) {
+  const prefix = desk === "jade" ? "JADE_EVENTS_" : "";
+  const members = JSON.parse(process.env[`${prefix}MESSAGING_VENDOR_MEMBERSHIPS`] || "{}");
+  const vendor = vendorSchema.safeParse(Object.hasOwn(members, id) ? members[id] : null);
+  return vendor.success ? vendor.data : null;
+}
+
 export async function messagingIdentity(desk: EventDesk = DEFAULT_EVENT_DESK) {
   const auth = messagingAuth();
   if (!auth) return null;
   const { data: { user } } = await auth.auth.getUser();
   if (!user?.email_confirmed_at) return null;
-  const prefix = desk === "jade" ? "JADE_EVENTS_" : "";
-  const members = JSON.parse(process.env[`${prefix}MESSAGING_VENDOR_MEMBERSHIPS`] || "{}");
-  const vendor = vendorSchema.safeParse(Object.hasOwn(members, user.id) ? members[user.id] : null);
   const email = user.email?.trim().toLowerCase();
+  const access = await managedAccountAccess(email ?? "", user.id);
+  if (access && (access.status !== "active" || access.auth_id !== user.id)) return null;
+  const prefix = desk === "jade" ? "JADE_EVENTS_" : "";
   const ownerEmail = process.env[`${prefix}MESSAGING_OWNER_EMAIL`]?.trim().toLowerCase();
   const owner = Boolean(email && email === ownerEmail);
   const operator = owner ||
     (process.env[`${prefix}MESSAGING_OPERATOR_IDS`] || "").split(",").map((id) => id.trim()).includes(user.id);
-  return { owner, operator, email, vendor: vendor.success ? vendor.data : null };
+  return { owner, operator, email, vendor: configuredMessagingVendor(user.id, desk) };
 }
 
 export function liveMessagingAuthRequired(desk: EventDesk = DEFAULT_EVENT_DESK) {

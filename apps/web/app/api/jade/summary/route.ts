@@ -6,13 +6,16 @@ import { listReorderAlerts } from "@/lib/product/materials";
 import { listOrders, productTotals } from "@/lib/product/orders";
 import { listSkus } from "@/lib/product/skus";
 import { ensureJadeFlowers, JADE_FLOWERS } from "@/lib/tenancy";
+import { canOperateVenture, readSessionFromRequest } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const session = readSessionFromRequest(request);
+  if (!canOperateVenture(session, "diaz_ventures")) return NextResponse.json({ error: "Jade desk access is required." }, { status: 403 });
   const venture = await ensureJadeFlowers();
   const [totals, alerts, orders, skus] = await Promise.all([
-    productTotals(),
+    session.role !== "employee" || session.appOwner ? productTotals() : null,
     listReorderAlerts(),
     listOrders(),
     listSkus(),
@@ -27,7 +30,7 @@ export async function GET() {
       statusLabel: venture.statusLabel,
       colorToken: JADE_FLOWERS.colorToken,
     },
-    header: totals,
+    ...(totals ? { header: totals } : {}),
     openOrderCount: openOrders.length,
     skuCount: skus.filter((sku) => sku.isActive).length,
     reorderAlerts: alerts.map((material) => ({

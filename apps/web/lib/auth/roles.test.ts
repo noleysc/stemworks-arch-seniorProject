@@ -21,7 +21,9 @@ test("demo roles map to product language per venture", () => {
   assert.equal(isAppRole("employee"), true);
   assert.equal(isAppRole("customer"), true);
   assert.equal(isAppRole("vendor"), true);
-  assert.equal(isAppRole("manager"), false);
+  assert.equal(isAppRole("manager"), true);
+  assert.equal(getRole("manager", "luminary").canSeeMoney, true);
+  assert.equal(getRole("manager", "pampered_soul").canEditInvites, false);
   assert.equal(getRole("employee", "pampered_soul").canSeeMoney, false);
   assert.equal(getRole("owner", "luminary").canSeeMoney, true);
   assert.equal(getRole("owner", "luminary").persona, "Alex Rivera");

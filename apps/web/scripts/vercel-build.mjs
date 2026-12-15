@@ -93,6 +93,11 @@ Check in Supabase + Vercel:
   }
 
   run(migratePricingFinance, [], env);
+  if (env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    run(prisma, ["db", "execute", "--schema", "prisma/schema.prisma", "--file", "prisma/accounts.sql"], {
+      ...env, DATABASE_URL: directUrl,
+    });
+  }
 }
 
 run(next, ["build"]);

@@ -36,7 +36,10 @@ export function SessionPanel({
     : role === "owner" ? [
       { href: "/account/pricing", label: "Subscription & pricing" },
       { href: "/account/finance", label: "Financial Management" },
-    ] : [];
+    ] : ["manager", "employee"].includes(role) ? [{ href: "/account/finance", label: "Financial Management" }] : [];
+  if (hasPasswordAccount && (appOwner || role === "owner" || role === "manager")) {
+    shortcuts.push({ href: "/people", label: "People" });
+  }
   const accountLocation = pathname === "/platform/pricing" ? "Platform pricing"
     : appOwner ? `Viewing ${ventureName}` : ventureName;
   const accountAction = buttonVariants({ variant: "outline", size: "sm" });
@@ -71,7 +74,7 @@ export function SessionPanel({
     <div className="space-y-3">
       <div className={actionsOnly ? "flex flex-wrap justify-center gap-2" : "space-y-2"}>
         {shortcuts.length > 0 && (
-          <nav aria-label="Subscription tools" className={actionsOnly ? "flex flex-wrap gap-2" : "grid gap-1.5"}>
+          <nav aria-label="Account tools" className={actionsOnly ? "flex flex-wrap gap-2" : "grid gap-1.5"}>
             {shortcuts.map(({ href, label }) => (
               <Link
                 key={href}

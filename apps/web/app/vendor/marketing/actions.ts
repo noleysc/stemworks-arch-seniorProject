@@ -1,6 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import type { SetAllCookies } from "@supabase/ssr";
+import { managedAccountAccess } from "@/lib/auth/account-access";
 import { campaignSchema, queueCampaign } from "@/lib/experiences/marketing";
 import { messagingAuth } from "@/lib/experiences/messaging-auth";
 import { PublicError } from "@/lib/experiences/errors";
@@ -8,12 +11,23 @@ import { messagingPage, type EventDesk } from "@/lib/experiences/event-desks";
 
 export async function signInMessaging(form: FormData) {
   const desk = form.get("desk") === "jade" ? "jade" : "pampered_soul";
-  const auth = messagingAuth();
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  const before = await managedAccountAccess(email);
+  if (before && before.status !== "active") redirect(messagingPage(desk, "invalid"));
+  let freshCookies: Parameters<SetAllCookies>[0] = [];
+  const auth = messagingAuth((values) => { freshCookies = values; });
   if (!auth) redirect(messagingPage(desk, "unavailable"));
-  const { error } = await auth.auth.signInWithPassword({
-    email: String(form.get("email") ?? "").trim(), password: String(form.get("password") ?? ""),
+  const { data, error } = await auth.auth.signInWithPassword({
+    email, password: String(form.get("password") ?? ""),
   });
-  redirect(messagingPage(desk, error ? "invalid" : undefined));
+  if (error || !data.user) redirect(messagingPage(desk, "invalid"));
+  const after = await managedAccountAccess(email, data.user.id);
+  if (after && (after.status !== "active" || after.auth_id !== data.user.id)) {
+    await auth.auth.signOut({ scope: "local" });
+    redirect(messagingPage(desk, "invalid"));
+  }
+  for (const { name, value, options } of freshCookies) cookies().set(name, value, options);
+  redirect(messagingPage(desk));
 }
 
 export async function signOutMessaging(form: FormData) {
