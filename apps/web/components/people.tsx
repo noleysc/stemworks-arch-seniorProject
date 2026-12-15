@@ -19,7 +19,7 @@ async function accountRequest(body?: object) {
   const response = await fetch("/api/v1/people", body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : { cache: "no-store" });
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? "Could not load People.");
   return data;
 }
@@ -83,6 +83,7 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
             <p className="text-sm text-stone-600">
               {labels[person.role]}{person.role !== "app_owner" && ` · ${getVenture(person.venture).shortName}`}
             </p>
+            {person.status === "provisioning" && <p className="text-sm text-stone-600">Setup incomplete. Submit the same invite to retry.</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {person.canReveal && (
@@ -151,7 +152,10 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
   ];
   return (
     <div className="space-y-6">
-      <header><h1 className="font-display text-4xl">People</h1></header>
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-4xl">People</h1>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(refresh)}>Refresh</Button>
+      </header>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-stone-700">{notice}</p>}
       {!data && !error && <p role="status">Loading accounts…</p>}

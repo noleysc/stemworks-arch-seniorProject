@@ -25,6 +25,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS members_current_email ON stemworks_accounts.me
 CREATE INDEX IF NOT EXISTS members_email_history ON stemworks_accounts.members(email, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS members_protected_owner ON stemworks_accounts.members(can_remove_app_owners) WHERE can_remove_app_owners;
 
+-- Bind platform offboarding to the verified project owner's existing Auth ID.
+-- Never replace that ID based on an email match on a later deployment.
+INSERT INTO stemworks_accounts.members (auth_id, email, role, venture, status, can_remove_app_owners)
+SELECT u.id, lower(btrim(u.email)), 'app_owner', 'diaz_ventures', 'active', true
+FROM auth.users u
+WHERE lower(btrim(u.email)) = 'jadeflowers@jadeflowers.com'
+  AND u.email_confirmed_at IS NOT NULL AND NOT u.is_sso_user AND u.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM stemworks_accounts.members m WHERE m.can_remove_app_owners)
+ORDER BY u.created_at
+LIMIT 1
+ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS stemworks_accounts.activity (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_id uuid NOT NULL REFERENCES stemworks_accounts.members(id),

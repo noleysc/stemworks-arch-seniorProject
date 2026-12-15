@@ -27,7 +27,6 @@ type Member = {
   auth_removed_at: Date | null;
 };
 type Db = Prisma.TransactionClient;
-const protectedOwner = "jadeflowers@jadeflowers.com";
 
 export class AccountError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -137,8 +136,8 @@ async function importExistingAccounts(db: Db) {
   }));
   if (!entries.length) return;
   await db.$executeRaw`
-    INSERT INTO stemworks_accounts.members (auth_id, email, role, venture, status, can_remove_app_owners)
-    SELECT u.id, e.email, e.role, e.venture, 'active', e.role = 'app_owner' AND e.email = ${protectedOwner}
+    INSERT INTO stemworks_accounts.members (auth_id, email, role, venture, status)
+    SELECT u.id, e.email, e.role, e.venture, 'active'
     FROM jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) AS e(email text, role text, venture text)
     JOIN auth.users u ON lower(btrim(u.email)) = e.email AND u.email_confirmed_at IS NOT NULL
       AND NOT u.is_sso_user AND u.deleted_at IS NULL

@@ -1,13 +1,13 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { getDemoSession } from "@/lib/auth/session";
 import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { vendorGuestView } from "@/lib/experiences/crm";
 import { getEventBySlug } from "@/lib/experiences/events";
-import { requireVendorBusiness } from "@/lib/experiences/messaging-auth";
+import { vendorEventAccess } from "@/lib/experiences/vendor-access";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,8 @@ export default async function VendorEventPage({
   params: { slug: string };
   searchParams: { business?: string; desk?: string };
 }) {
-  const { role, activeVenture, appOwner } = getDemoSession();
+  const session = getDemoSession();
+  const { role, activeVenture, appOwner } = session;
   if (role !== "vendor" && role !== "owner") {
     redirect("/vendor");
   }
@@ -27,6 +28,9 @@ export default async function VendorEventPage({
   const desk = searchParams.desk === "jade" ? "jade" : "pampered_soul";
   if (!appOwner && activeVenture !== (desk === "jade" ? "diaz_ventures" : "pampered_soul")) redirect("/vendor");
   const event = await getEventBySlug(params.slug, desk);
+  if (session.staffId && role === "vendor" && !event?.vendors.some((vendor) => vendor.businessKey === businessKey)) {
+    notFound();
+  }
   if (!event) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-white p-6">
@@ -41,9 +45,10 @@ export default async function VendorEventPage({
   let guests: Awaited<ReturnType<typeof vendorGuestView>> = [];
   let loadError: string | null = null;
   try {
-    const access = await requireVendorBusiness(businessKey, desk);
+    const access = await vendorEventAccess(session, desk, businessKey);
     guests = await vendorGuestView(event.id, access.businessKey, access);
   } catch (error) {
+    if (session.staffId && role === "vendor") notFound();
     loadError = error instanceof Error ? error.message : "Could not load the guest list.";
   }
 
