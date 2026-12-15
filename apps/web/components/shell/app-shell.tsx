@@ -21,6 +21,7 @@ export function AppShell({
   appOwner,
   pricingFinance,
   hasPasswordAccount,
+  canOpenPeople,
   children,
 }: {
   role: AppRole;
@@ -29,6 +30,7 @@ export function AppShell({
   appOwner: boolean;
   pricingFinance?: boolean;
   hasPasswordAccount: boolean;
+  canOpenPeople: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -78,6 +80,7 @@ export function AppShell({
               appOwner={appOwner}
               pricingFinance={pricingFinance}
               hasPasswordAccount={hasPasswordAccount}
+              canOpenPeople={canOpenPeople}
               persona={definition.persona}
               ventureName={definition.ventureName}
             />
@@ -106,6 +109,7 @@ export function AppShell({
                 appOwner={appOwner}
                 pricingFinance={pricingFinance}
                 hasPasswordAccount={hasPasswordAccount}
+                canOpenPeople={canOpenPeople}
                 persona={definition.persona}
                 ventureName={definition.ventureName}
               />

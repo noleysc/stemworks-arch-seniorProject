@@ -6,6 +6,7 @@ import { AppOwnerHub } from "@/components/shell/app-owner-hub";
 import { SessionPanel } from "@/components/shell/session-panel";
 import { hasPricingFinanceSession } from "@/lib/demo/server";
 import { getDemoSession } from "@/lib/auth/session";
+import { canOpenPeople } from "@/lib/auth/people-access";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default function RootPage() {
               actionsOnly
               pricingFinance={hasPricingFinanceSession(session)}
               hasPasswordAccount={Boolean(session.staffEmail)}
+              canOpenPeople={canOpenPeople(session)}
               persona={session.definition.persona}
               ventureName={session.definition.ventureName}
             />

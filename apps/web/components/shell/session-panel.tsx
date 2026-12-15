@@ -17,6 +17,7 @@ export function SessionPanel({
   actionsOnly = false,
   pricingFinance = false,
   hasPasswordAccount,
+  canOpenPeople,
   persona,
   ventureName,
 }: {
@@ -25,6 +26,7 @@ export function SessionPanel({
   actionsOnly?: boolean;
   pricingFinance?: boolean;
   hasPasswordAccount: boolean;
+  canOpenPeople: boolean;
   persona: string;
   ventureName: string;
 }) {
@@ -37,7 +39,7 @@ export function SessionPanel({
       { href: "/account/pricing", label: "Subscription & pricing" },
       { href: "/account/finance", label: "Financial Management" },
     ] : ["manager", "employee"].includes(role) ? [{ href: "/account/finance", label: "Financial Management" }] : [];
-  if (hasPasswordAccount && (appOwner || role === "owner" || role === "manager")) {
+  if (canOpenPeople) {
     shortcuts.push({ href: "/people", label: "People" });
   }
   const accountLocation = pathname === "/platform/pricing" ? "Platform pricing"

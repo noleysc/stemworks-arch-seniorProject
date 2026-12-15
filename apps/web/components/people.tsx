@@ -8,6 +8,11 @@ import { getVenture, listVentures, type VentureKey } from "@/lib/auth/ventures";
 
 type PeopleData = Awaited<ReturnType<typeof listPeople>>;
 type Person = PeopleData["people"][number];
+type Preview = Pick<PeopleData, "roles" | "venture">;
+type PeopleAction =
+  | { action: "invite"; role: InviteRole; email: string; venture?: VentureKey }
+  | { action: "reveal" | "remove"; id: string }
+  | { action: "delegate"; id: string; enabled: boolean };
 
 const labels = {
   app_owner: "App Owner", owner: "Business Owner", manager: "Business Manager",
@@ -15,7 +20,7 @@ const labels = {
 };
 const selectClass = "block w-full rounded-md border bg-white p-2 text-sm";
 
-async function accountRequest(body?: object) {
+async function accountRequest(body?: PeopleAction) {
   const response = await fetch("/api/v1/people", body ? {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   } : { cache: "no-store" });
@@ -24,7 +29,59 @@ async function accountRequest(body?: object) {
   return data;
 }
 
-export function People({ activeVenture }: { activeVenture: VentureKey }) {
+function previewRequests(preview: Preview, venture: VentureKey) {
+  const people = new Map<string, Person>();
+
+  function add(email: string, role: InviteRole, ventureKey: VentureKey, status: Person["status"]) {
+    const id = `sample-${people.size + 1}`;
+    const person: Person = {
+      id, email, role, venture: ventureKey, status,
+      managePeople: false,
+      canDelegate: role === "manager" && status === "active" && preview.roles.includes("manager"),
+      canReveal: status === "pending",
+      canRemove: role !== "app_owner" && status !== "revoked",
+    };
+    people.set(id, person);
+    return { id };
+  }
+
+  const sampleVenture = preview.venture ?? "diaz_ventures";
+  if (preview.roles.includes("owner")) add("owner@example.test", "owner", sampleVenture, "active");
+  if (preview.roles.includes("manager")) add("manager@example.test", "manager", sampleVenture, "active");
+  add("employee@example.test", "employee", sampleVenture, "active");
+  add("vendor@example.test", "vendor", sampleVenture, "pending");
+  add("former-employee@example.test", "employee", sampleVenture, "revoked");
+
+  return async (body?: PeopleAction) => {
+    if (!body) return { ...preview, people: Array.from(people.values()) };
+    if (body.action === "invite") {
+      const email = body.email.trim().toLowerCase();
+      if (Array.from(people.values()).some((person) => person.email === email && person.status !== "revoked")) {
+        throw new Error("This email already has a sample account or invitation.");
+      }
+      return add(email, body.role, body.venture ?? venture, "pending");
+    }
+    const person = people.get(body.id);
+    if (!person) throw new Error("Sample account not found.");
+    switch (body.action) {
+      case "reveal":
+        if (!person.canReveal) throw new Error("The sample password is no longer available.");
+        return { password: "012345678901" };
+      case "delegate":
+        people.set(body.id, { ...person, managePeople: body.enabled });
+        break;
+      case "remove":
+        people.set(body.id, {
+          ...person, status: "revoked", managePeople: false, canDelegate: false, canReveal: false, canRemove: false,
+        });
+        break;
+    }
+    return { ok: true };
+  };
+}
+
+export function People({ activeVenture, preview }: { activeVenture: VentureKey; preview?: Preview }) {
+  const [request] = useState(() => preview ? previewRequests(preview, activeVenture) : accountRequest);
   const [data, setData] = useState<PeopleData | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InviteRole | "">("");
@@ -36,8 +93,8 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void accountRequest().then(setData).catch((failure) => setError(failure.message));
-  }, []);
+    void request().then(setData).catch((failure) => setError(failure.message));
+  }, [request]);
 
   async function run(operation: () => Promise<void>) {
     setBusy(true);
@@ -53,7 +110,7 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
   }
 
   async function refresh() {
-    const updated: PeopleData = await accountRequest();
+    const updated: PeopleData = await request();
     setData(updated);
     setSecret((previous) => updated.people.some((person) => person.id === previous?.id && person.canReveal) ? previous : null);
   }
@@ -62,15 +119,16 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
     event.preventDefault();
     if (!role || !data) return;
     void run(async () => {
-      const result = await accountRequest({
+      const result = await request({
         action: "invite", role, email, venture: role === "app_owner" ? undefined : data.venture ?? venture,
       });
       setEmail("");
       setSecret(null);
       await refresh();
-      const password = await accountRequest({ action: "reveal", id: result.id });
+      const password = await request({ action: "reveal", id: result.id });
       setSecret({ id: result.id, password: password.password });
-      setNotice("Invitation ready. Copy the temporary password and share it privately.");
+      setNotice(preview ? "Sample invitation created. This password cannot be used to sign in." :
+        "Invitation ready. Copy the temporary password and share it privately.");
     });
   }
 
@@ -90,7 +148,7 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
               <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
                 if (secret?.id === person.id) return setSecret(null);
                 void run(async () => {
-                  const result = await accountRequest({ action: "reveal", id: person.id });
+                  const result = await request({ action: "reveal", id: person.id });
                   setSecret({ id: person.id, password: result.password });
                 });
               }}>{secret?.id === person.id ? "Hide password" : "Reveal temporary password"}</Button>
@@ -100,7 +158,7 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
                 <input type="checkbox" checked={person.managePeople} disabled={busy} onChange={(event) => {
                   const enabled = event.target.checked;
                   void run(async () => {
-                    await accountRequest({ action: "delegate", id: person.id, enabled });
+                    await request({ action: "delegate", id: person.id, enabled });
                     await refresh();
                   });
                 }} />
@@ -131,7 +189,7 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
               setSecret(null);
               setConfirmRemoval(null);
               try {
-                await accountRequest({ action: "remove", id: person.id });
+                await request({ action: "remove", id: person.id });
                 setNotice("Account access removed.");
               } finally {
                 await refresh();
@@ -156,6 +214,9 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
         <h1 className="font-display text-4xl">People</h1>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(refresh)}>Refresh</Button>
       </header>
+      {preview && <p className="rounded-lg bg-stone-100 p-3 text-sm text-stone-700">
+        Local demo: sample accounts only. Changes reset when you reload the page. No invitations are sent.
+      </p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-stone-700">{notice}</p>}
       {!data && !error && <p role="status">Loading accounts…</p>}
@@ -167,20 +228,22 @@ export function People({ activeVenture }: { activeVenture: VentureKey }) {
               <label className="space-y-1 text-sm">Email
                 <Input type="email" value={email} required disabled={busy} onChange={(event) => setEmail(event.target.value)} />
               </label>
-              <label className="space-y-1 text-sm">Role
-                <select required value={role} disabled={busy} className={selectClass}
+              <div className="space-y-1 text-sm">
+                <label htmlFor="people-invite-role">Role</label>
+                <select id="people-invite-role" required value={role} disabled={busy} className={selectClass}
                   onChange={(event) => setRole(event.target.value as InviteRole)}>
                   <option value="">Choose a role</option>
                   {data.roles.map((option) => <option key={option} value={option}>{labels[option]}</option>)}
                 </select>
-              </label>
+              </div>
               {role !== "app_owner" && (
-                <label className="space-y-1 text-sm">Venture
-                  <select value={data.venture ?? venture} disabled={busy || Boolean(data.venture)} className={selectClass}
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="people-invite-venture">Venture</label>
+                  <select id="people-invite-venture" value={data.venture ?? venture} disabled={busy || Boolean(data.venture)} className={selectClass}
                     onChange={(event) => setVenture(event.target.value as VentureKey)}>
                     {listVentures().map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}
                   </select>
-                </label>
+                </div>
               )}
             </div>
             <Button type="submit" disabled={busy || !role}>Create invitation</Button>
