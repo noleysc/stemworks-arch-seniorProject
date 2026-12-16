@@ -58,6 +58,8 @@ export async function chargeTicketPayment(input: {
   authorizeOnly?: boolean;
   stripeKey?: string;
   idempotencyKey?: string;
+  /** Event checkout has migrated to browser tokenization; legacy spa callers have not. */
+  securePaymentMethodOnly?: boolean;
 }): Promise<ChargeResult> {
   if (input.amountCents < 0) {
     throw new PublicError("The amount is invalid. Contact the spa for help.");
@@ -98,7 +100,7 @@ export async function chargeTicketPayment(input: {
     });
   }
 
-  if (stripeKey || requireStripeForHostedCharges()) {
+  if (input.securePaymentMethodOnly || (requireStripeForHostedCharges() && !stripeKey)) {
     throw new PublicError("Secure card entry is required for this checkout. Refresh the page and try again.");
   }
 
@@ -109,6 +111,30 @@ export async function chargeTicketPayment(input: {
 
   const brand = detectBrand(number);
   const last4 = number.slice(-4);
+  if (stripeKey) {
+    const Stripe = (await import("stripe")).default;
+    const stripe = new Stripe(stripeKey, { timeout: 8_000, maxNetworkRetries: 0 });
+    const method = await stripe.paymentMethods.create({
+      type: "card",
+      card: { number, exp_month: card.expMonth, exp_year: card.expYear, cvc: card.cvc },
+      billing_details: {
+        name: card.cardholderName || input.fullName,
+        email: input.email,
+        phone: input.phone,
+      },
+    });
+    return chargeWithStripe({
+      amountCents: input.amountCents,
+      email: input.email,
+      phone: input.phone,
+      fullName: input.fullName,
+      description: input.description,
+      paymentMethodId: method.id,
+      authorizeOnly: input.authorizeOnly,
+      stripeKey,
+      idempotencyKey: input.idempotencyKey,
+    });
+  }
 
   return chargeDemo({
     amountCents: input.amountCents,
@@ -128,7 +154,7 @@ async function chargeWithStripe(input: {
   paymentMethodId: string;
   authorizeOnly?: boolean;
   stripeKey: string;
-  idempotencyKey: string;
+  idempotencyKey?: string;
 }): Promise<ChargeResult> {
   const Stripe = (await import("stripe")).default;
   const stripe = new Stripe(input.stripeKey, { timeout: 8_000, maxNetworkRetries: 0 });
@@ -147,7 +173,7 @@ async function chargeWithStripe(input: {
         enabled: true,
         allow_redirects: "never",
       },
-    }, { idempotencyKey: input.idempotencyKey });
+    }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
   } catch (error) {
     if (error instanceof Stripe.errors.StripeCardError ||
         error instanceof Stripe.errors.StripeInvalidRequestError) {

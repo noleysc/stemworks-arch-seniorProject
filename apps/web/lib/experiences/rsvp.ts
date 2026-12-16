@@ -64,6 +64,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
       authorizeOnly: prepared.targetStatus !== "confirmed",
       stripeKey: eventStripeKey(prepared.desk),
       idempotencyKey: prepared.paymentRequestId ? `event-registration-${prepared.paymentRequestId}` : undefined,
+      securePaymentMethodOnly: true,
     });
   } catch (error) {
     // A public payment error is definitive (for example, a decline). Unknown transport
