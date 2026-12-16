@@ -69,3 +69,14 @@ export function ventureFromPathname(pathname: string): VentureKey | null {
   if (pathname.startsWith("/book") || pathname.startsWith("/e/")) return "pampered_soul";
   return null;
 }
+
+export function appOwnerViewVenture(
+  pathname: string,
+  activeVenture: VentureKey,
+  dashboardTenant?: string | string[],
+): VentureKey {
+  if (pathname === "/dashboard") {
+    return isVentureKey(dashboardTenant) ? dashboardTenant : activeVenture;
+  }
+  return ventureFromPathname(pathname) ?? activeVenture;
+}

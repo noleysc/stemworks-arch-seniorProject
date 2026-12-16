@@ -2,6 +2,7 @@
 
 import { BookingBoard } from "@/components/booking-board";
 import { RestaurantForm } from "@/components/restaurant-form";
+import { PageHeader } from "@/components/ui/page-header";
 import { listBookings } from "@/lib/bookings";
 import { businessToday } from "@/lib/dates";
 
@@ -12,12 +13,7 @@ export default async function RestaurantPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-xl">
-          <h1 className="font-display text-4xl">Restaurant</h1>
-        </div>
-        <RestaurantForm />
-      </div>
+      <PageHeader title="Restaurant" actions={<RestaurantForm />} />
       <BookingBoard
         bookings={bookings}
         today={businessToday()}

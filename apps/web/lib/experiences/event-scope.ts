@@ -26,7 +26,7 @@ export function deskFromRequest(request: Request): EventDesk {
 export function canUseEventDesk(state: DemoSessionState, desk: EventDesk, owner = false) {
   return state.signedIn && (state.appOwner || (
     state.activeVenture === (desk === "jade" ? "diaz_ventures" : "pampered_soul") &&
-    (state.role === "owner" || (!owner && state.role === "employee"))
+    (state.role === "owner" || (!owner && (state.role === "employee" || state.role === "manager")))
   ));
 }
 
@@ -34,7 +34,7 @@ export async function requireEventDesk(request: Request, owner = true) {
   const desk = deskFromRequest(request);
   const session = eventRequestSession(request);
   if (!canUseEventDesk(session, desk, owner)) throw new PublicError("Sign in to the correct event desk first.", 403);
-  if (liveMessagingAuthRequired(desk) && !(await messagingIdentity(desk))?.operator) {
+  if (!session.staffId && liveMessagingAuthRequired(desk) && !(await messagingIdentity(desk))?.operator) {
     throw new PublicError("Sign in with an authorized event staff account first.", 403);
   }
   return { desk, venture: await eventVenture(desk) };

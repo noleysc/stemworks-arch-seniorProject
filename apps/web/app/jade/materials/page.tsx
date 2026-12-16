@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { MaterialForm, PurchaseForm } from "@/components/jade/material-forms";
+import { PageHeader } from "@/components/ui/page-header";
 import { categoryLabel } from "@/lib/product/catalog";
 import { listMaterials } from "@/lib/product/materials";
 
@@ -11,12 +12,11 @@ export default async function MaterialsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="max-w-xl">
-        <h1 className="font-display text-4xl">Materials</h1>
-        <p className="mt-2 text-sm leading-6 text-emerald-950/70">
-          Materials at or below their reorder point appear as dashboard alerts.
-        </p>
-      </div>
+      <PageHeader
+        title="Materials"
+        titleClassName="text-emerald-950"
+        description="Materials at or below their reorder point appear as dashboard alerts."
+      />
       <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
         <MaterialForm />
         <div className="space-y-3">

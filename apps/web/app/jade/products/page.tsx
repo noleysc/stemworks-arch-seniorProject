@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { CreateBatchForm } from "@/components/jade/batch-forms";
 import { SkuForm } from "@/components/jade/sku-form";
+import { PageHeader } from "@/components/ui/page-header";
 import { listBatches } from "@/lib/product/batches";
 import { listMaterials } from "@/lib/product/materials";
 import { listSkus } from "@/lib/product/skus";
@@ -18,9 +19,7 @@ export default async function ProductsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="max-w-2xl">
-        <h1 className="font-display text-4xl">Products</h1>
-      </div>
+      <PageHeader title="Products" titleClassName="text-emerald-950" />
 
       <ol className="grid gap-3 sm:grid-cols-4">
         <Step n="1" title="Order materials" href="/jade/materials" />

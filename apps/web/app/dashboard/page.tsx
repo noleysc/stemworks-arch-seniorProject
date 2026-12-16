@@ -6,15 +6,19 @@ import { Suspense } from "react";
 
 import { DashboardBoard } from "@/components/dashboard/dashboard-board";
 import { EmployeeHome } from "@/components/dashboard/employee-home";
+import { EditAppearanceLink } from "@/components/experiences/appearance-settings";
+import { Button } from "@/components/ui/button";
 import { getDemoSession } from "@/lib/auth/session";
+import { appOwnerViewVenture } from "@/lib/auth/ventures";
 import { getTenant, listTenants } from "@/lib/dashboard/registry";
+import { canUseEventDesk } from "@/lib/experiences/event-scope";
 
 export const dynamic = "force-dynamic";
 
 export default function DashboardPage({
   searchParams,
 }: {
-  searchParams: { tenant?: string };
+  searchParams: { tenant?: string | string[] };
 }) {
   const session = getDemoSession();
   if (!session.signedIn) redirect("/");
@@ -29,52 +33,37 @@ export default function DashboardPage({
 
   const tenants = listTenants();
   const tenantKey = appOwner
-    ? tenants.some((tenant) => tenant.key === searchParams.tenant)
-      ? (searchParams.tenant as string)
-      : activeVenture
+    ? appOwnerViewVenture("/dashboard", activeVenture, searchParams.tenant)
     : activeVenture;
   const tenant = getTenant(tenantKey);
   if (!tenant) redirect(definition.homeHref);
+  const eventDesk = tenantKey === "pampered_soul" ? "pampered_soul" : tenantKey === "diaz_ventures" ? "jade" : undefined;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">
-            {appOwner ? "App owner" : "Owner"} · {definition.persona} · {tenant.name}
+            {appOwner ? "App owner" : definition.label} · {definition.persona} · {tenant.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {appOwner
             ? tenants.map((item) => (
-                <Link
+                <Button
                   key={item.key}
-                  href={`/dashboard?tenant=${item.key}`}
-                  className={
-                    item.key === tenantKey
-                      ? "rounded-full bg-stone-950 px-3 py-1.5 text-sm text-white"
-                      : "rounded-full bg-white px-3 py-1.5 text-sm text-stone-600 ring-1 ring-stone-200"
-                  }
+                  asChild
+                  variant={item.key === tenantKey ? "default" : "outline"}
                 >
-                  {item.name}
-                </Link>
+                  <Link href={`/dashboard?tenant=${item.key}`} aria-current={item.key === tenantKey ? "page" : undefined}>
+                    {item.name}
+                  </Link>
+                </Button>
               ))
             : null}
-          {tenantKey === "pampered_soul" && definition.canEditInvites ? (
-            <Link
-              href="/thepamperedsoul/appearance"
-              className="rounded-full bg-white px-3 py-1.5 text-sm text-stone-700 ring-1 ring-stone-200"
-            >
-              Customize guest look
-            </Link>
-          ) : null}
+          {eventDesk && canUseEventDesk(session, eventDesk, true) && <EditAppearanceLink desk={eventDesk} />}
           {tenant.deskHref ? (
-            <Link
-              href={tenant.deskHref}
-              className="rounded-full bg-white px-3 py-1.5 text-sm text-stone-700 ring-1 ring-stone-200"
-            >
-              Open desk
-            </Link>
+            <Button asChild variant="outline"><Link href={tenant.deskHref}>Open desk</Link></Button>
           ) : null}
         </div>
       </div>

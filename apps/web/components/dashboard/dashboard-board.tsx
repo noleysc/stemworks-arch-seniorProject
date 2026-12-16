@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { DashboardTodoList } from "@/components/dashboard/todo-list";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import type { DashboardPayload } from "@/lib/dashboard/types";
 import { formatDate, formatTimeZone } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
@@ -104,30 +105,24 @@ export function DashboardBoard({
 
   return (
     <div className="space-y-6">
-      <header className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{payload.tenant.name}</p>
-            <h1 className="mt-1 font-display text-4xl text-stone-950">Command board</h1>
-            <p className="mt-2 text-sm text-stone-600">
-              Business date {formatDate(payload.businessDate)} · {formatTimeZone(payload.timezone)}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 lg:justify-end">
-            <FilterChip active={!venture} onClick={() => setQuery({ venture: "" })}>
-              All ventures
-            </FilterChip>
-            {ventureOptions.map((item) => (
-              <FilterChip
-                key={item.key}
-                active={venture === item.key}
-                onClick={() => setQuery({ venture: item.key })}
-              >
-                {item.name}
+      <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5">
+        <PageHeader
+          title="Command board"
+          eyebrow={payload.tenant.name}
+          description={`Business date ${formatDate(payload.businessDate)} · ${formatTimeZone(payload.timezone)}`}
+          actions={(
+            <>
+              <FilterChip active={!venture} onClick={() => setQuery({ venture: "" })}>
+                All ventures
               </FilterChip>
-            ))}
-          </div>
-        </div>
+              {ventureOptions.map((item) => (
+                <FilterChip key={item.key} active={venture === item.key} onClick={() => setQuery({ venture: item.key })}>
+                  {item.name}
+                </FilterChip>
+              ))}
+            </>
+          )}
+        />
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Metric label="Confirmed" value={formatMoney(payload.header.confirmedCents)} />
@@ -148,7 +143,7 @@ export function DashboardBoard({
           </p>
           {payload.header.topAlert ? <p className="text-amber-900">{payload.header.topAlert.body}</p> : null}
         </div>
-      </header>
+      </section>
 
       <section className="rounded-2xl border border-stone-200 bg-white p-5">
         <h2 className="font-display text-2xl">Attention</h2>

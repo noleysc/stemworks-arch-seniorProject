@@ -2,6 +2,8 @@
 
 import { AppShell } from "@/components/shell/app-shell";
 import { getDemoSession } from "@/lib/auth/session";
+import { canOpenPeople } from "@/lib/auth/people-access";
+import { hasPricingFinanceSession } from "@/lib/demo/server";
 
 export function AppChrome({ children }: { children: React.ReactNode }) {
   const session = getDemoSession();
@@ -14,7 +16,9 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       venture={session.activeVenture}
       definition={session.definition}
       appOwner={session.appOwner}
-      canChangePassword={Boolean(session.staffEmail)}
+      pricingFinance={hasPricingFinanceSession(session)}
+      hasPasswordAccount={Boolean(session.staffEmail)}
+      canOpenPeople={canOpenPeople(session)}
     >
       {children}
     </AppShell>

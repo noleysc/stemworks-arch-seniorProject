@@ -8,8 +8,10 @@ import { formatEventWhen } from "@/lib/dates";
 import { businessNameFromKey } from "@/lib/experiences/catalog";
 import { listCrmContacts } from "@/lib/experiences/crm";
 import { listExperienceEvents } from "@/lib/experiences/events";
-import { liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
+import { configuredMessagingVendor, liveMessagingAuthRequired, messagingIdentity } from "@/lib/experiences/messaging-auth";
 import { EVENT_DESKS, messagingPage } from "@/lib/experiences/event-desks";
+import { vendorProfile } from "@/lib/auth/vendor-profiles";
+import { VendorProfileForm } from "@/components/vendor-profile-form";
 
 const DEMO_VENDOR_KEY: Record<VentureKey, string> = {
   pampered_soul: "jade_haven",
@@ -23,7 +25,11 @@ export async function VendorHome() {
   const desk = venture === "diaz_ventures" ? "jade" : "pampered_soul";
   const config = EVENT_DESKS[desk];
   const identity = venture !== "luminary" && liveMessagingAuthRequired(desk) ? await messagingIdentity(desk) : null;
-  const businessKey = identity?.vendor?.businessKey ?? DEMO_VENDOR_KEY[venture];
+  const managed = Boolean(session.staffId && session.role === "vendor");
+  const legacy = session.staffId && venture !== "luminary" ? configuredMessagingVendor(session.staffId, desk) : null;
+  const profile = managed ? await vendorProfile(session) : null;
+  const profileForm = managed ? <VendorProfileForm profile={profile && { name: profile.name, services: profile.services }} /> : null;
+  const businessKey = profile?.businessKey ?? legacy?.businessKey ?? identity?.vendor?.businessKey ?? DEMO_VENDOR_KEY[venture];
   const { persona, ventureName } = {
     persona: session.definition.persona,
     ventureName: session.definition.ventureName,
@@ -38,24 +44,26 @@ export async function VendorHome() {
           </p>
           <h1 className="mt-1 font-display text-4xl text-stone-950">{persona}</h1>
         </div>
-        <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
+        {profileForm ?? <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
           <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Demo partner</p>
           <p className="mt-2 font-display text-3xl text-stone-950">{businessNameFromKey(businessKey)}</p>
           <p className="mt-2 text-sm text-stone-600">
             Outlet and AV partners attach to Luminary events when that feed is wired.
           </p>
-        </div>
+        </div>}
       </div>
     );
   }
 
-  if (liveMessagingAuthRequired(desk) && !identity?.vendor && !identity?.operator) return (
+  if (managed && !profile && !legacy) return profileForm;
+  if (!managed && liveMessagingAuthRequired(desk) && !identity?.vendor && !identity?.operator) return (
     <p className="text-sm">Use your vendor account to <Link className="underline" href={messagingPage(desk)}>sign in to Messaging</Link> and view your business.</p>
   );
 
+  const showContacts = !managed || (identity?.email === session.staffEmail && identity?.vendor?.businessKey === businessKey);
   const [events, contacts] = await Promise.all([
     listExperienceEvents(desk),
-    listCrmContacts(businessKey, desk),
+    showContacts ? listCrmContacts(businessKey, desk) : [],
   ]);
 
   const participating = events
@@ -75,15 +83,16 @@ export async function VendorHome() {
         </p>
       </div>
 
+      {profileForm}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
           <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Events</p>
           <p className="mt-2 font-display text-4xl">{participating.length}</p>
         </div>
-        <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
+        {showContacts && <div className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
           <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Marketing consents</p>
           <p className="mt-2 font-display text-4xl">{contacts.length}</p>
-        </div>
+        </div>}
       </div>
 
       <section className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
@@ -114,7 +123,7 @@ export async function VendorHome() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
+      {showContacts && <section className="rounded-2xl border border-stone-900/10 bg-white/90 p-5">
         <h2 className="font-display text-2xl">Opted-in contacts</h2>
         {contacts.length === 0 ? (
           <p className="mt-3 text-sm text-stone-600">No marketing consents for this business yet.</p>
@@ -131,7 +140,7 @@ export async function VendorHome() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

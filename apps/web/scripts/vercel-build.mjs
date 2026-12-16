@@ -2,10 +2,12 @@
 
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const prisma = require.resolve("prisma/build/index.js");
 const next = require.resolve("next/dist/bin/next");
+const migratePricingFinance = fileURLToPath(new URL("./migrate-pricing-finance.mjs", import.meta.url));
 
 function run(script, args, env = process.env) {
   const result = spawnSync(process.execPath, [script, ...args], {
@@ -53,6 +55,7 @@ if (isHostedBuild) {
 }
 
 run(prisma, ["generate"]);
+run(prisma, ["generate", "--schema", "prisma/pricing-finance/schema.prisma"]);
 
 // Hosted builds have real DATABASE_URL / DIRECT_URL; sync schema before Next build.
 if (isHostedBuild) {
@@ -87,6 +90,13 @@ Check in Supabase + Vercel:
 5. Shared env vars are linked to stemworks-arch-senior-project
 `);
     process.exit(result.status ?? 1);
+  }
+
+  run(migratePricingFinance, [], env);
+  if (env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    run(prisma, ["db", "execute", "--schema", "prisma/schema.prisma", "--file", "prisma/accounts.sql"], {
+      ...env, DATABASE_URL: directUrl,
+    });
   }
 }
 

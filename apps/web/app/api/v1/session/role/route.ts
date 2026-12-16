@@ -1,7 +1,11 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import type { SetAllCookies } from "@supabase/ssr";
 
+import { accountSession, importExistingMember, memberByEmail, setupCookieName, setupMaxAge, setupProof } from "@/lib/auth/accounts";
+import { accountError, requireSameOrigin } from "@/lib/auth/account-response";
 import { getAppOwnerDefinition, getRole, homeForRole, isAppRole, listRoles, type AppRole } from "@/lib/auth/roles";
 import {
   demoLoginAllowed,
@@ -17,11 +21,12 @@ import {
   roleCookieOptions,
   sessionCookieOptions,
   staffSessionSecret,
+  validateStaffSession,
   type DemoSessionState,
 } from "@/lib/auth/session";
 import { isVentureKey, listVentures, type VentureKey } from "@/lib/auth/ventures";
 import { messagingAuth } from "@/lib/experiences/messaging-auth";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { getSupabaseServiceRoleKey, isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +55,7 @@ function writeSession(response: NextResponse, state: DemoSessionState) {
 async function clearSession(response: NextResponse) {
   response.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
   response.cookies.set(ROLE_COOKIE, "", { path: "/", maxAge: 0 });
+  response.cookies.set(setupCookieName, "", { path: "/", maxAge: 0 });
   try {
     await messagingAuth()?.auth.signOut({ scope: "local" });
   } catch {
@@ -75,7 +81,7 @@ function sessionPayload(state: DemoSessionState) {
 }
 
 export async function GET(request: Request) {
-  const state = readSessionFromRequest(request);
+  const state = await validateStaffSession(readSessionFromRequest(request));
   return NextResponse.json({
     ...sessionPayload(state),
     staffAuthRequired: staffAuthRequired(),
@@ -104,6 +110,11 @@ type Body = {
 };
 
 export async function POST(request: Request) {
+  try {
+    requireSameOrigin(request);
+  } catch (error) {
+    return accountError(error);
+  }
   let body: Body = {};
   try {
     body = (await request.json()) as Body;
@@ -112,7 +123,6 @@ export async function POST(request: Request) {
   }
 
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Send a JSON body with an action." }, { status: 400 });
-  const state = readSessionFromRequest(request);
   const action = body.action ?? (body.role || body.venture ? "login" : undefined);
 
   if (action === "logout") {
@@ -130,28 +140,50 @@ export async function POST(request: Request) {
     if (!email || !password) {
       return NextResponse.json({ error: "Enter your email and password." }, { status: 400 });
     }
-    const membership = membershipForEmail(email);
-    if (!membership) {
-      return NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
-    }
+    const denied = () => NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
     try {
-      const supabase = messagingAuth();
+      const managed = Boolean(getSupabaseServiceRoleKey());
+      let member = managed ? await memberByEmail(email) : null;
+      const startedPending = member?.status === "pending";
+      const membership = membershipForEmail(email);
+      if (!member && !membership) return denied();
+      if (member?.status === "revoked" || member?.status === "provisioning") return denied();
+      let freshCookies: Parameters<SetAllCookies>[0] = [];
+      const supabase = messagingAuth((values) => { freshCookies = values; });
       if (!supabase) return NextResponse.json({ error: "Staff sign-in is not configured yet." }, { status: 503 });
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error || data.user?.email?.trim().toLowerCase() !== email || !data.session) {
-        return NextResponse.json({ error: "That email and password didn’t work." }, { status: 401 });
+        return denied();
       }
       if (!data.user?.email_confirmed_at && !data.user?.confirmed_at) {
         await supabase.auth.signOut({ scope: "local" });
         return NextResponse.json({ error: "Confirm your email before signing in." }, { status: 403 });
       }
+      if (managed) {
+        member = (await memberByEmail(email)) ?? await importExistingMember(email);
+        if (!member || member.auth_id !== data.user.id) return denied();
+        if (member.status === "pending") {
+          await supabase.auth.signOut({ scope: "local" });
+          const response = NextResponse.json({ homeHref: "/login/setup" });
+          await clearSession(response);
+          response.cookies.set(setupCookieName, setupProof(data.user.id), {
+            path: "/", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: setupMaxAge,
+          });
+          return response;
+        }
+        if (member.status !== "active" || startedPending) return denied();
+      }
+      const next = member ? accountSession(member, data.user.id) :
+        membership ? { ...sessionFromMembership(membership), staffEmail: email } : null;
+      if (!next) return denied();
+      const response = NextResponse.json(sessionPayload(next));
+      for (const { name, value, options } of freshCookies) cookies().set(name, value, options);
+      response.cookies.set(setupCookieName, "", { path: "/", maxAge: 0 });
+      writeSession(response, next);
+      return response;
     } catch {
       return NextResponse.json({ error: "Staff sign-in is temporarily unavailable." }, { status: 503 });
     }
-    const next = { ...sessionFromMembership(membership), staffEmail: email };
-    const response = NextResponse.json(sessionPayload(next));
-    writeSession(response, next);
-    return response;
   }
 
   if (action === "login_app_owner") {
@@ -173,6 +205,7 @@ export async function POST(request: Request) {
   }
 
   if (action === "switch_venture") {
+    const state = await validateStaffSession(readSessionFromRequest(request));
     if (!state.signedIn || !state.appOwner) {
       return NextResponse.json({ error: "Only Stemworks app ownership can switch ventures." }, { status: 403 });
     }

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { PlannerForm } from "@/components/experiences/planner-form";
+import { PageHeader } from "@/components/ui/page-header";
 import { getDemoSession } from "@/lib/auth/session";
 import { canUseEventDesk } from "@/lib/experiences/event-scope";
 import { getSpaAppearance } from "@/lib/experiences/appearance";
@@ -11,7 +12,7 @@ export default async function NewJadeEventPage() {
   if (!canUseEventDesk(getDemoSession(), "jade", true)) notFound();
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-4xl text-emerald-950">Create an event</h1>
+      <PageHeader title="Create an event" titleClassName="text-emerald-950" />
       <PlannerForm desk="jade" defaultHostName={(await getSpaAppearance("jade")).brandName} />
     </div>
   );

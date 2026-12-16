@@ -3,7 +3,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { appOwnerAllowsPath, homeForRole, isPublicPath, roleAllowsPath } from "@/lib/auth/roles";
-import { canOperateVenture, homeForSession, MESSAGING_AUTH_COOKIE, readSessionFromCookieStore } from "@/lib/auth/session";
+import { canOperateVenture, homeForSession, MESSAGING_AUTH_COOKIE, readSessionFromCookieStore, validateStaffSession } from "@/lib/auth/session";
 import { staffAuthRequired } from "@/lib/auth/staff-memberships";
 
 /** Old paths → three named desks. */
@@ -24,7 +24,7 @@ function redirectTo(request: NextRequest, home: string) {
 
 function isPublicApi(pathname: string, method: string) {
   if ([
-    "/api/v1/session/role", "/api/v1/runtime/health", "/api/v1/supabase/health",
+    "/api/v1/session/role", "/api/v1/session/setup-password", "/api/v1/runtime/health", "/api/v1/supabase/health",
     "/api/experiences/messaging/run",
   ].includes(pathname) || pathname.startsWith("/api/experiences/messaging/unsubscribe/")) return true;
   if (method === "GET" && [
@@ -36,10 +36,20 @@ function isPublicApi(pathname: string, method: string) {
   return method === "PATCH" && /^\/api\/experiences\/appointments\/[^/]+$/.test(pathname);
 }
 
-function staffApiAccess(request: NextRequest) {
+async function staffApiAccess(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
-  if (!staffAuthRequired() || isPublicApi(pathname, request.method)) return NextResponse.next();
-  const session = readSessionFromCookieStore(request.cookies);
+  if (pathname.startsWith("/api/v1/session/")) return NextResponse.next();
+  const original = readSessionFromCookieStore(request.cookies);
+  const session = await validateStaffSession(original);
+  if (original.staffEmail && !session.signedIn) {
+    return NextResponse.json({ error: "This account no longer has access." }, { status: 401 });
+  }
+  if (isPublicApi(pathname, request.method)) return NextResponse.next();
+  // Demo routes use account and finance grants rather than desk-operating permissions.
+  if (pathname.startsWith("/api/v1/demo-pricing/") || pathname.startsWith("/api/v1/financial/")) return NextResponse.next();
+  // People and vendor profiles enforce their own account and venture permissions.
+  if (pathname === "/api/v1/people" || pathname === "/api/v1/vendor-profile") return NextResponse.next();
+  if (!staffAuthRequired()) return NextResponse.next();
   if (!session.signedIn) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
   if (session.appOwner || /^\/api\/experiences\/events\/[^/]+\/vendor-view$/.test(pathname)) return NextResponse.next();
 
@@ -59,7 +69,15 @@ function staffApiAccess(request: NextRequest) {
     : NextResponse.json({ error: "Sign in to the correct venture desk first." }, { status: 403 });
 }
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
+  try {
+    return await routeRequest(request);
+  } catch {
+    return new NextResponse("Could not verify account access. Try again shortly.", { status: 503 });
+  }
+}
+
+async function routeRequest(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith("/api/")) return staffApiAccess(request);
@@ -82,6 +100,7 @@ export function middleware(request: NextRequest) {
     const response = NextResponse.redirect(url);
     response.cookies.set("stemworks_session", "", { path: "/", maxAge: 0 });
     response.cookies.set("stemworks_role", "", { path: "/", maxAge: 0 });
+    response.cookies.set("stemworks-password-setup", "", { path: "/", maxAge: 0 });
     for (const { name } of request.cookies.getAll()) {
       if (name === MESSAGING_AUTH_COOKIE || name.startsWith(`${MESSAGING_AUTH_COOKIE}.`)) {
         response.cookies.set(name, "", { path: "/", maxAge: 0 });
@@ -90,7 +109,9 @@ export function middleware(request: NextRequest) {
     return response;
   }
 
-  const state = readSessionFromCookieStore(request.cookies);
+  const original = readSessionFromCookieStore(request.cookies);
+  const state = await validateStaffSession(original);
+  if (original.staffEmail && !state.signedIn) return redirectTo(request, "/login?logout=1");
 
   if (!state.signedIn) {
     if (isPublicPath(pathname)) return NextResponse.next();

@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 
+import { EditAppearanceLink } from "@/components/experiences/appearance-settings";
+import { PageHeader } from "@/components/ui/page-header";
+import { getDemoSession } from "@/lib/auth/session";
+import { canUseEventDesk } from "@/lib/experiences/event-scope";
 import { listReorderAlerts } from "@/lib/product/materials";
 import { listOrders, productTotals } from "@/lib/product/orders";
 import { listSkus } from "@/lib/product/skus";
@@ -13,8 +17,9 @@ export const dynamic = "force-dynamic";
 
 export default async function JadeHomePage() {
   const venture = await ensureJadeFlowers();
+  const session = getDemoSession();
   const [totals, orders, skus, alerts] = await Promise.all([
-    productTotals(),
+    session.definition.canSeeMoney ? productTotals() : null,
     listOrders(),
     listSkus(),
     listReorderAlerts(),
@@ -23,14 +28,16 @@ export default async function JadeHomePage() {
 
   return (
     <div className="space-y-8">
-      <div className="max-w-2xl">
-        <p className="text-sm text-emerald-900/60">{venture.statusLabel} · prefix {venture.prefixCode}</p>
-        <h1 className="mt-2 font-display text-4xl leading-tight text-emerald-950">{venture.name}</h1>
-      </div>
+      <PageHeader
+        title={venture.name}
+        titleClassName="text-emerald-950"
+        eyebrow={`${venture.statusLabel} · prefix ${venture.prefixCode}`}
+        actions={canUseEventDesk(session, "jade", true) && <EditAppearanceLink desk="jade" />}
+      />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Confirmed" value={formatMoney(totals.confirmedCents)} detail="processing, shipped, delivered" />
-        <Stat label="Potential" value={formatMoney(totals.potentialCents)} detail="confirmed plus pending" />
+        {totals && <Stat label="Confirmed" value={formatMoney(totals.confirmedCents)} detail="processing, shipped, delivered" />}
+        {totals && <Stat label="Potential" value={formatMoney(totals.potentialCents)} detail="confirmed plus pending" />}
         <Stat label="Open orders" value={String(open.length)} detail={`${skus.length} products`} href="/jade/orders" />
       </div>
 

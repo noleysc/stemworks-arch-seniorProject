@@ -14,13 +14,16 @@ import {
   usesAppShell,
 } from "@/lib/auth/roles";
 import { parseSessionCookie } from "@/lib/auth/session";
+import { appOwnerViewVenture } from "@/lib/auth/ventures";
 
 test("demo roles map to product language per venture", () => {
   assert.equal(isAppRole("owner"), true);
   assert.equal(isAppRole("employee"), true);
   assert.equal(isAppRole("customer"), true);
   assert.equal(isAppRole("vendor"), true);
-  assert.equal(isAppRole("manager"), false);
+  assert.equal(isAppRole("manager"), true);
+  assert.equal(getRole("manager", "luminary").canSeeMoney, true);
+  assert.equal(getRole("manager", "pampered_soul").canEditInvites, false);
   assert.equal(getRole("employee", "pampered_soul").canSeeMoney, false);
   assert.equal(getRole("owner", "luminary").canSeeMoney, true);
   assert.equal(getRole("owner", "luminary").persona, "Alex Rivera");
@@ -74,6 +77,24 @@ test("session cookie locks a venture role or grants app ownership", () => {
   );
   assert.equal(legacy.signedIn, false);
   assert.equal(parseSessionCookie("owner").signedIn, false);
+});
+
+test("the app owner command board follows the viewed venture", () => {
+  const activeVenture = "pampered_soul";
+  const jade = appOwnerViewVenture("/jade/events", activeVenture);
+  const jadeBoard = getAppOwnerDefinition(jade).nav.at(-1);
+  assert.equal(jadeBoard?.label, "Jade Command Board");
+  assert.equal(jadeBoard?.href, "/dashboard?tenant=diaz_ventures");
+
+  const luminary = appOwnerViewVenture("/dashboard", activeVenture, "luminary");
+  const luminaryBoard = getAppOwnerDefinition(luminary).nav.at(-1);
+  assert.equal(luminaryBoard?.label, "Luminary Command Board");
+  assert.equal(luminaryBoard?.href, "/dashboard?tenant=luminary");
+
+  assert.equal(appOwnerViewVenture("/thepamperedsoul", "luminary"), "pampered_soul");
+  assert.equal(appOwnerViewVenture("/dashboard", activeVenture), activeVenture);
+  assert.equal(appOwnerViewVenture("/dashboard", activeVenture, "unknown"), activeVenture);
+  assert.equal(appOwnerViewVenture("/dashboard", activeVenture, ["luminary", "diaz_ventures"]), activeVenture);
 });
 
 test("path gates lock venture roles and open all desks for app ownership", () => {

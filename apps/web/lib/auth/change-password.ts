@@ -6,6 +6,15 @@ type AuthClient = SupabaseClient["auth"];
 
 export type PasswordChangeSurface = "desk" | "messaging";
 
+export function validateNewPassword(newPassword: unknown, confirmation: unknown, currentPassword: string): { error: string } | { password: string } {
+  if (typeof newPassword !== "string" || !newPassword || typeof confirmation !== "string" || !confirmation) {
+    return { error: "Enter and confirm your new password." };
+  }
+  if (newPassword !== confirmation) return { error: "The new passwords don’t match." };
+  if (newPassword === currentPassword) return { error: "Choose a password different from your current one." };
+  return { password: newPassword };
+}
+
 export async function changeAccountPassword(
   form: FormData,
   currentAuth: Pick<AuthClient, "getUser">,
@@ -21,11 +30,12 @@ export async function changeAccountPassword(
       typeof confirmation !== "string" || !confirmation) {
     return { error: "Enter all three password fields." };
   }
-  if (newPassword !== confirmation) return { error: "The new passwords don’t match." };
-  if (newPassword === currentPassword) return { error: "Choose a password different from your current one." };
+  const validation = validateNewPassword(newPassword, confirmation, currentPassword);
+  if ("error" in validation) return { error: validation.error };
 
   const signInAgain = { error: "Sign in again to change your password." };
   const unavailable = { error: "Couldn’t change your password right now. Try again shortly." };
+  if (account.surface === "desk" && !account.staffEmail) return signInAgain;
   const { data: { user }, error: sessionError } = await currentAuth.getUser();
   if (sessionError && (sessionError.status ?? 0) >= 500) return unavailable;
   const email = user?.email?.trim().toLowerCase();

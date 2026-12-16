@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 
+import { EditAppearanceLink } from "@/components/experiences/appearance-settings";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import { getDemoSession } from "@/lib/auth/session";
 import { formatEventWhen } from "@/lib/dates";
 import { listAppointments } from "@/lib/experiences/appointments";
@@ -20,7 +23,7 @@ export default async function PamperedSoulHomePage() {
   const [events, appointments, scorecard] = await Promise.all([
     listExperienceEvents(),
     listAppointments(),
-    eventScorecard(),
+    definition.canSeeMoney ? eventScorecard() : null,
   ]);
 
   const openInvites = events.filter((event) => event.status === "open" || event.status === "full");
@@ -29,12 +32,12 @@ export default async function PamperedSoulHomePage() {
 
   return (
     <div className="space-y-8">
-      <div className="max-w-2xl">
-        <p className="text-sm text-slate-600">
-          {venture.statusLabel} · prefix {venture.prefixCode}
-        </p>
-        <h1 className="mt-2 font-display text-4xl leading-tight text-slate-950">{venture.name}</h1>
-      </div>
+      <PageHeader
+        title={venture.name}
+        titleClassName="text-slate-950"
+        eyebrow={`${venture.statusLabel} · prefix ${venture.prefixCode}`}
+        actions={canCreate && <EditAppearanceLink desk="pampered_soul" />}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <HubCard
@@ -55,15 +58,14 @@ export default async function PamperedSoulHomePage() {
           href={canCreate ? "/thepamperedsoul/crm" : "/thepamperedsoul/guests"}
           title={canCreate ? "CRM & guests" : "Guests"}
         />
-        {canCreate ? <HubCard href="/thepamperedsoul/appearance" title="Appearance" meta="Guest look" /> : null}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Tickets sold" value={String(scorecard?.ticketsSold ?? 0)} />
-        <Stat
+        <Stat label="Tickets sold" value={String(scorecard?.ticketsSold ?? nextEvent?.ticketCount ?? 0)} />
+        {definition.canSeeMoney && <Stat
           label="Ticket revenue"
           value={formatMoney(scorecard?.ticketRevenueCents ?? 0)}
-        />
+        />}
         <Stat
           label="Spa appointments"
           value={String(appointments.length)}
@@ -86,12 +88,9 @@ export default async function PamperedSoulHomePage() {
                 {nextEvent.capacity} tickets · {nextEvent.statusLabel}
               </p>
               <div className="flex flex-wrap gap-2 pt-2">
-                <Link
-                  href={`/thepamperedsoul/${nextEvent.slug}`}
-                  className="rounded-full bg-slate-950 px-3 py-1.5 text-sm text-[#eef2f6]"
-                >
-                  Open event
-                </Link>
+              <Button asChild variant="outline">
+                <Link href={`/thepamperedsoul/${nextEvent.slug}`}>Open event</Link>
+              </Button>
               </div>
             </div>
           ) : (

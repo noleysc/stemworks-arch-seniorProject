@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/experiences/api-error";
 import { PublicError } from "@/lib/experiences/errors";
-import { requireVendorBusiness } from "@/lib/experiences/messaging-auth";
+import { vendorEventAccess } from "@/lib/experiences/vendor-access";
 import { deskFromRequest, eventRequestSession } from "@/lib/experiences/event-scope";
 
 import { vendorGuestView } from "@/lib/experiences/crm";
@@ -24,7 +24,7 @@ export async function GET(request: Request, context: { params: { slug: string } 
       session.activeVenture !== (desk === "jade" ? "diaz_ventures" : "pampered_soul") ||
       (session.role !== "vendor" && session.role !== "owner")
     ))) throw new PublicError("Sign in to the correct event desk first.", 403);
-    const access = await requireVendorBusiness(businessKey, desk);
+    const access = await vendorEventAccess(session, desk, businessKey);
     const event = await getEventBySlug(context.params.slug, desk);
     if (!event) throw new PublicError("That event could not be found. Check the link and try again.", 404);
     const guests = await vendorGuestView(event.id, access.businessKey, access);

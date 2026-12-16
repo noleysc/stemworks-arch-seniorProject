@@ -3,9 +3,11 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 
 import { changePassword } from "@/app/account-actions";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -14,6 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import type { PasswordChangeSurface } from "@/lib/auth/change-password";
 
 function PasswordField({
@@ -33,7 +36,7 @@ function PasswordField({
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium text-stone-800">{label}</label>
       <div className="relative">
-        <input
+        <Input
           id={id}
           name={name}
           type={visible ? "text" : "password"}
@@ -41,7 +44,7 @@ function PasswordField({
           autoCapitalize="none"
           spellCheck={false}
           required
-          className="w-full rounded-lg border border-stone-300 bg-white py-2.5 pl-3 pr-12 text-base text-stone-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-stone-600"
+          className="bg-background pr-12"
         />
         <button
           type="button"
@@ -61,10 +64,12 @@ export function ChangePasswordDialog({
   surface,
   className,
   disabled,
+  requiresEmailSignIn = false,
 }: {
   surface: PasswordChangeSurface;
   className?: string;
   disabled?: boolean;
+  requiresEmailSignIn?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -93,6 +98,10 @@ export function ChangePasswordDialog({
     }
   }
 
+  const description = requiresEmailSignIn
+    ? "This demo session doesn’t use a password. Sign in with your account email to change your password."
+    : changed ? "Your password has been changed." : "Enter your current password, then enter your new password twice.";
+
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => {
       if (pending) return;
@@ -107,14 +116,14 @@ export function ChangePasswordDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto rounded-2xl bg-white">
         <DialogTitle>Change password</DialogTitle>
-        <DialogDescription aria-live="polite">
-          {changed ? "Your password has been changed." : "Enter your current password, then enter your new password twice."}
-        </DialogDescription>
-        {changed ? (
+        <DialogDescription aria-live="polite">{description}</DialogDescription>
+        {requiresEmailSignIn ? (
+          <Button asChild className="justify-self-start">
+            <Link href="/login?logout=1" prefetch={false}>Sign in with email</Link>
+          </Button>
+        ) : changed ? (
           <DialogClose asChild>
-            <button type="button" className="justify-self-start rounded-lg bg-stone-950 px-4 py-2 text-sm font-medium text-white">
-              Done
-            </button>
+            <Button type="button" className="justify-self-start">Done</Button>
           </DialogClose>
         ) : (
           <form method="post" onSubmit={submit} aria-busy={pending}>
@@ -123,12 +132,9 @@ export function ChangePasswordDialog({
               <PasswordField label="New password" name="newPassword" autoComplete="new-password" />
               <PasswordField label="Confirm new password" name="confirmation" autoComplete="new-password" />
               {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-              <button
-                type="submit"
-                className="rounded-lg bg-stone-950 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-              >
+              <Button type="submit" disabled={pending}>
                 {pending ? "Changing password…" : "Save password"}
-              </button>
+              </Button>
             </fieldset>
           </form>
         )}

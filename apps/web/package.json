@@ -3,12 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 0.0.0.0 -p 43123",
+    "dev": "node ./scripts/run-dev.mjs",
     "build": "node ./scripts/vercel-build.mjs",
     "start": "next start -H 0.0.0.0 -p 43123",
     "lint": "next lint",
     "db:push": "prisma db push",
-    "postinstall": "node ./scripts/ensure-prisma-env.mjs && prisma generate",
+    "postinstall": "node ./scripts/ensure-prisma-env.mjs && prisma generate && prisma generate --schema prisma/pricing-finance/schema.prisma",
+    "pricing-finance:migrate": "node ./scripts/migrate-pricing-finance.mjs",
+    "demo:setup": "node ./scripts/setup-pricing-demo.mjs",
+    "demo:dev": "node ./scripts/run-pricing-demo.mjs",
     "test": "node --env-file=.env --import tsx --test lib/*.test.ts lib/**/*.test.ts"
   },
   "dependencies": {

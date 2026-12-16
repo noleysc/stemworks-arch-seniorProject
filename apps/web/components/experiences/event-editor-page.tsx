@@ -4,9 +4,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { EventEditor } from "@/components/experiences/event-editor";
+import { AssignVendor } from "@/components/experiences/assign-vendor";
 import { EventMailForm } from "@/components/experiences/event-mail-form";
 import { ShareInviteLink } from "@/components/experiences/share-invite-link";
 import { getDemoSession } from "@/lib/auth/session";
+import { listVendorProfiles } from "@/lib/auth/vendor-profiles";
 import { prisma } from "@/lib/db";
 import { readPromos } from "@/lib/experiences/event-promo";
 import { formatEventWhen } from "@/lib/dates";
@@ -21,6 +23,8 @@ export async function ExperienceEditorPage({ desk, slug }: { desk: EventDesk; sl
   const event = await getEventBySlug(slug, desk);
   if (!event) notFound();
   const owner = canUseEventDesk(session, desk, true);
+  const profiles = owner ? await listVendorProfiles(desk === "jade" ? "diaz_ventures" : "pampered_soul") : [];
+  const options = profiles.filter((profile) => !event.vendors.some((vendor) => vendor.businessKey === profile.businessKey));
   const settings = owner ? await prisma.experienceEvent.findUniqueOrThrow({
     where: { id: event.id }, select: { promoCodes: true, tiers: { select: { id: true, unlockCode: true } } },
   }) : null;
@@ -54,6 +58,7 @@ export async function ExperienceEditorPage({ desk, slug }: { desk: EventDesk; sl
         promos={readPromos(settings?.promoCodes ?? null)}
         unlockCodes={Object.fromEntries(settings?.tiers.map(({ id, unlockCode }) => [id, unlockCode ?? ""]) ?? [])}
       /> : <Link className="underline" href={`${EVENT_DESKS[desk].base}/guests?event=${event.slug}`}>Open guest list</Link>}
+      {owner && <AssignVendor desk={desk} slug={event.slug} options={options} assigned={event.vendors} />}
       {canEmail ? (
         <section className="grid gap-5 rounded-3xl border border-slate-900/10 bg-white/80 p-5 lg:grid-cols-2">
           <div className="space-y-3">

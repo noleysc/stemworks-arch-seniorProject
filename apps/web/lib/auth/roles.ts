@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 /**
- * Per-venture demo roles. Login locks you into one venture + role.
+ * Per-venture roles. Login locks you into one venture + role.
  * Stemworks app ownership is the only way to browse every venture.
  */
 
@@ -15,7 +15,7 @@ import {
 export const ROLE_COOKIE = "stemworks_role";
 export const SESSION_COOKIE = "stemworks_session";
 
-export const APP_ROLES = ["owner", "employee", "customer", "vendor"] as const;
+export const APP_ROLES = ["owner", "manager", "employee", "customer", "vendor"] as const;
 
 export type AppRole = (typeof APP_ROLES)[number];
 
@@ -46,18 +46,21 @@ export const DEFAULT_VENTURE: VentureKey = "pampered_soul";
 const PERSONAS: Record<VentureKey, Record<AppRole, string>> = {
   luminary: {
     owner: "Alex Rivera",
+    manager: "Luminary Manager",
     employee: "Jordan Lee",
     customer: "Sam Guest",
     vendor: "Coastal AV Co.",
   },
   diaz_ventures: {
     owner: "Nolan Diaz",
+    manager: "Jade Manager",
     employee: "Casey Pour",
     customer: "Retail Buyer",
     vendor: "Wax & Wick Supply",
   },
   pampered_soul: {
     owner: "Morgan Spa",
+    manager: "Spa Manager",
     employee: "Riley Desk",
     customer: "Blake Guest",
     vendor: "Jade Haven",
@@ -146,9 +149,17 @@ const ROLE_COPY: Record<
     canEditInvites: true,
     canOperateDesk: true,
   },
+  manager: {
+    label: "Business Manager",
+    kernelHint: "manager",
+    summary: (name) => `${name} operations and financial dashboard.`,
+    canSeeMoney: true,
+    canEditInvites: false,
+    canOperateDesk: true,
+  },
   employee: {
     label: "Employee",
-    kernelHint: "manager / associate",
+    kernelHint: "associate",
     summary: (name) => `${name} floor ops only. Locked to this venture until you sign out.`,
     canSeeMoney: false,
     canEditInvites: false,
@@ -178,13 +189,15 @@ export function getRole(role: AppRole, venture: VentureKey = DEFAULT_VENTURE): R
   const nav =
     role === "owner"
       ? ownerNav(venture)
-      : role === "employee"
-        ? employeeNav(venture)
-        : role === "customer"
-          ? customerNav(venture)
-          : vendorNav(venture);
+      : role === "manager"
+        ? [ownerNav(venture)[0], ...employeeNav(venture)]
+        : role === "employee"
+          ? employeeNav(venture)
+          : role === "customer"
+            ? customerNav(venture)
+            : vendorNav(venture);
   const homeHref =
-    role === "owner"
+    role === "owner" || role === "manager"
       ? meta.dashboardHref
       : role === "employee"
         ? meta.deskHref
@@ -225,7 +238,7 @@ export function getAppOwnerDefinition(venture: VentureKey = DEFAULT_VENTURE): Ro
     nav: [
       { href: "/", label: "All desks", description: "Pick any venture" },
       ...desks,
-      { href: meta.dashboardHref, label: "Command board", description: `${meta.shortName} money + attention` },
+      { href: meta.dashboardHref, label: `${meta.shortName} Command Board`, description: `${meta.shortName} money + attention` },
     ],
     canSeeMoney: true,
     canEditInvites: true,
@@ -250,6 +263,8 @@ export function usesAppShell(pathname: string): boolean {
   if (pathname.startsWith("/e/")) return false;
   if (pathname === "/book" || pathname.startsWith("/book/")) return false;
   return (
+    pathname === "/platform/pricing" || pathname === "/account/pricing" || pathname === "/account/finance" ||
+    pathname === "/people" ||
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/portal") ||
     pathname.startsWith("/vendor") ||
@@ -268,9 +283,12 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export function roleAllowsPath(role: AppRole, pathname: string, venture: VentureKey): boolean {
+  if (pathname === "/account/pricing") return role === "owner";
+  if (pathname === "/account/finance") return role === "owner" || role === "manager" || role === "employee";
+  if (pathname === "/people") return role === "owner" || role === "manager";
   if (pathname.startsWith("/e/")) return true;
   if (pathname === "/book" || pathname.startsWith("/book/")) {
-    return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "employee");
+    return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "manager" || role === "employee");
   }
   if (pathname === "/") return true;
 
@@ -280,7 +298,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
   }
 
   if (pathname.startsWith("/dashboard")) {
-    return role === "owner" || role === "employee";
+    return role === "owner" || role === "manager" || role === "employee";
   }
 
   if (role === "owner") {
@@ -292,7 +310,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
     );
   }
 
-  if (role === "employee") {
+  if (role === "employee" || role === "manager") {
     if (venture === "pampered_soul") {
       if (pathname.startsWith("/thepamperedsoul/new")) return false;
       if (pathname.startsWith("/thepamperedsoul/crm")) return false;
@@ -321,6 +339,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
 export function appOwnerAllowsPath(pathname: string): boolean {
   if (isPublicPath(pathname)) return true;
   return (
+    pathname === "/platform/pricing" || pathname === "/people" ||
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/portal") ||
     pathname.startsWith("/vendor") ||
