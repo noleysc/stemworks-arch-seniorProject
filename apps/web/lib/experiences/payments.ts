@@ -5,18 +5,32 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { PublicError } from "@/lib/experiences/errors";
 import {
-  getStripePublishableKey,
   getStripeSecretKey,
   requireStripeForHostedCharges,
 } from "@/lib/runtime-env";
 
-export const cardPaymentSchema = z.object({
+export const demoCardPaymentSchema = z.object({
   cardholderName: z.string().trim().min(2, "Cardholder name is required.").max(120),
   cardNumber: z.string().trim().min(12).max(23),
   expMonth: z.coerce.number().int().min(1).max(12),
   expYear: z.coerce.number().int().min(2026).max(2100),
   cvc: z.string().trim().regex(/^\d{3,4}$/, "Enter a valid CVC."),
 });
+
+export const stripePaymentMethodSchema = z.object({
+  paymentMethodId: z.string().regex(/^pm_[A-Za-z0-9_]+$/, "Create a valid card payment method."),
+});
+
+export const cardPaymentSchema = z.preprocess((value, ctx) => {
+  const parsed = value && typeof value === "object" && "paymentMethodId" in value
+    ? stripePaymentMethodSchema.safeParse(value)
+    : demoCardPaymentSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  for (const issue of parsed.error.issues) {
+    ctx.addIssue(issue as Parameters<typeof ctx.addIssue>[0]);
+  }
+  return z.NEVER;
+}, z.union([stripePaymentMethodSchema, demoCardPaymentSchema]));
 
 export type CardPaymentInput = z.infer<typeof cardPaymentSchema>;
 
@@ -43,6 +57,7 @@ export async function chargeTicketPayment(input: {
   card?: CardPaymentInput | null;
   authorizeOnly?: boolean;
   stripeKey?: string;
+  idempotencyKey?: string;
 }): Promise<ChargeResult> {
   if (input.amountCents < 0) {
     throw new PublicError("The amount is invalid. Contact the spa for help.");
@@ -65,33 +80,35 @@ export async function chargeTicketPayment(input: {
     throw new PublicError("Payment is required. Enter your card details.");
   }
 
-  const card = cardPaymentSchema.parse(input.card);
-  const number = digitsOnly(card.cardNumber);
-  if (!luhnValid(number)) throw new PublicError("Enter a valid card number.");
-  assertNotExpired(card.expMonth, card.expYear);
-
-  const brand = detectBrand(number);
-  const last4 = number.slice(-4);
-
+  const payment = cardPaymentSchema.parse(input.card);
   const stripeKey = input.stripeKey ?? getStripeSecretKey();
-  if (requireStripeForHostedCharges() && (!stripeKey || !getStripePublishableKey())) {
-    throw new PublicError("Card payments are not configured for this checkout. Contact the organizer for help.");
-  }
-  if (stripeKey) {
+  if ("paymentMethodId" in payment) {
+    if (!stripeKey) throw new PublicError("Card payments are not configured for this checkout. Contact the organizer for help.");
+    if (!input.idempotencyKey) throw new PublicError("This payment request is missing its retry key. Refresh and try again.");
     return chargeWithStripe({
       amountCents: input.amountCents,
       email: input.email,
       phone: input.phone,
       fullName: input.fullName,
       description: input.description,
-      card,
-      brand,
-      last4,
-      number,
+      paymentMethodId: payment.paymentMethodId,
       authorizeOnly: input.authorizeOnly,
       stripeKey,
+      idempotencyKey: input.idempotencyKey,
     });
   }
+
+  if (stripeKey || requireStripeForHostedCharges()) {
+    throw new PublicError("Secure card entry is required for this checkout. Refresh the page and try again.");
+  }
+
+  const card = demoCardPaymentSchema.parse(payment);
+  const number = digitsOnly(card.cardNumber);
+  if (!luhnValid(number)) throw new PublicError("Enter a valid card number.");
+  assertNotExpired(card.expMonth, card.expYear);
+
+  const brand = detectBrand(number);
+  const last4 = number.slice(-4);
 
   return chargeDemo({
     amountCents: input.amountCents,
@@ -108,53 +125,47 @@ async function chargeWithStripe(input: {
   phone: string;
   fullName: string;
   description: string;
-  card: CardPaymentInput;
-  brand: string;
-  last4: string;
-  number: string;
+  paymentMethodId: string;
   authorizeOnly?: boolean;
   stripeKey: string;
+  idempotencyKey: string;
 }): Promise<ChargeResult> {
   const Stripe = (await import("stripe")).default;
   const stripe = new Stripe(input.stripeKey, { timeout: 8_000, maxNetworkRetries: 0 });
 
-  const paymentMethod = await stripe.paymentMethods.create({
-    type: "card",
-    card: {
-      number: input.number,
-      exp_month: input.card.expMonth,
-      exp_year: input.card.expYear,
-      cvc: input.card.cvc,
-    },
-    billing_details: {
-      name: input.card.cardholderName || input.fullName,
-      email: input.email,
-      phone: input.phone,
-    },
-  });
-
-  const intent = await stripe.paymentIntents.create({
-    amount: input.amountCents,
-    currency: "usd",
-    confirm: true,
-    description: input.description,
-    receipt_email: input.email,
-    payment_method: paymentMethod.id,
-    capture_method: input.authorizeOnly ? "manual" : "automatic",
-    automatic_payment_methods: {
-      enabled: true,
-      allow_redirects: "never",
-    },
-  });
+  let intent;
+  try {
+    intent = await stripe.paymentIntents.create({
+      amount: input.amountCents,
+      currency: "usd",
+      confirm: true,
+      description: input.description,
+      receipt_email: input.email,
+      payment_method: input.paymentMethodId,
+      capture_method: input.authorizeOnly ? "manual" : "automatic",
+      automatic_payment_methods: {
+        enabled: true,
+        allow_redirects: "never",
+      },
+    }, { idempotencyKey: input.idempotencyKey });
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeCardError ||
+        error instanceof Stripe.errors.StripeInvalidRequestError) {
+      throw new PublicError(error.message || "Your card could not be authorized. Try another card.");
+    }
+    throw error;
+  }
 
   if (intent.status !== (input.authorizeOnly ? "requires_capture" : "succeeded")) {
     throw new PublicError("Your payment could not be completed. Check your payment status or contact the organizer before trying again.");
   }
+  const method = await stripe.paymentMethods.retrieve(input.paymentMethodId);
+  const card = method.card;
 
   return {
     paymentRef: intent.id,
-    brand: input.brand,
-    last4: input.last4,
+    brand: card?.brand ?? "card",
+    last4: card?.last4 ?? "",
     amountCents: input.amountCents,
     mode: "stripe",
     paidAt: new Date(),
@@ -162,15 +173,26 @@ async function chargeWithStripe(input: {
 }
 
 export async function settleTicketAuthorization(ref: string, action: "capture" | "cancel", stripeKey = getStripeSecretKey()) {
-  if (ref.startsWith("pay_demo_")) return;
+  if (ref.startsWith("pay_demo_")) return action === "capture" ? "succeeded" : "canceled";
   if (!ref.startsWith("pi_") || !stripeKey) throw new PublicError("Configure the original payment account before reviewing this ticket.", 409);
   const Stripe = (await import("stripe")).default;
   const stripe = new Stripe(stripeKey);
   const options = { idempotencyKey: `event-authorization-${action}-${ref}` };
   try {
-    const intent = await stripe.paymentIntents.retrieve(ref);
-    if (action === "capture" && intent.status !== "succeeded") await stripe.paymentIntents.capture(ref, {}, options);
-    if (action === "cancel" && intent.status !== "canceled") await stripe.paymentIntents.cancel(ref, {}, options);
+    let intent = await stripe.paymentIntents.retrieve(ref);
+    if (action === "capture" && intent.status === "requires_capture") {
+      intent = await stripe.paymentIntents.capture(ref, {}, options);
+    }
+    if (action === "cancel" && intent.status === "requires_capture") {
+      intent = await stripe.paymentIntents.cancel(ref, {}, options);
+    }
+    if (action === "capture" && intent.status !== "succeeded") {
+      throw new Error(`Payment intent is ${intent.status}`);
+    }
+    if (action === "cancel" && intent.status !== "canceled") {
+      throw new Error(`Payment intent is ${intent.status}`);
+    }
+    return intent.status;
   } catch {
     throw new PublicError("The payment authorization could not be updated. Check the payment provider before retrying.", 409);
   }

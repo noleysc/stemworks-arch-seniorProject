@@ -11,11 +11,14 @@ import { soldTicketsByTier, storedTicketLines } from "@/lib/experiences/ticket-m
 export async function reviewRegistration(registrationId: string, action: "approve" | "decline", ventureId: string, stripeKey?: string, desk: EventDesk = DEFAULT_EVENT_DESK) {
   const interim = action === "approve" ? "approving" : "declining";
   const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventRegistration" WHERE "id" = ${registrationId} FOR UPDATE`;
     const row = await tx.eventRegistration.findFirst({
       where: { id: registrationId, event: { ventureId } }, include: { event: { include: { tiers: true } } },
     });
     if (!row) throw new PublicError("That registration could not be found.", 404);
     if (row.status === interim) return row;
+    if ((action === "approve" && row.status === "confirmed" && ["paid", "comped"].includes(row.paymentStatus)) ||
+        (action === "decline" && row.status === "declined")) return row;
     if (!["pending", "waitlisted"].includes(row.status)) throw new PublicError("This request has already been reviewed.", 409);
     if (action === "approve") {
       const lines = storedTicketLines(row);
@@ -46,6 +49,7 @@ export async function reviewRegistration(registrationId: string, action: "approv
   const config = emailConfig(desk);
   const queueEmail = supportsTicketEmail(config?.provider);
   const reviewed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventRegistration" WHERE "id" = ${result.id} FOR UPDATE`;
     const row = await tx.eventRegistration.findUniqueOrThrow({ where: { id: result.id } });
     if (row.status !== interim) return row;
     if (action === "decline") {
