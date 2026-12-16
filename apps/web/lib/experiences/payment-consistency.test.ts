@@ -90,3 +90,30 @@ test("approval retries recover an approving authorization and remain idempotent"
   assert.equal(registration.amountPaidCents, 2500);
   assert.ok(registration.confirmationCode);
 });
+
+test("only the original checkout can resume a processing payment", async (t) => {
+  const { event, email } = await paidEvent(t);
+  const originalRequestId = randomUUID();
+  const checkout = {
+    fullName: demoCard.cardholderName,
+    email,
+    phone: "2395550100",
+    tierKey: "general",
+    payment: demoCard,
+    paymentRequestId: originalRequestId,
+  };
+  const receipt = await submitRsvp(event.slug, checkout);
+  await prisma.eventRegistration.update({
+    where: { id: receipt.registrationId },
+    data: {
+      status: "payment_processing",
+      paymentStatus: "processing",
+      paymentRef: `request:${originalRequestId}`,
+    },
+  });
+
+  await assert.rejects(
+    submitRsvp(event.slug, { ...checkout, paymentRequestId: randomUUID() }),
+    /Retry from the original checkout/,
+  );
+});

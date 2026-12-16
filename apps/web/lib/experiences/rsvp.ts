@@ -202,6 +202,12 @@ async function purchaseTickets(
     throw new PublicError("Refresh the checkout and try the payment again.");
   }
   const storedRequest = parsePendingPaymentRef(existing?.paymentRef);
+  if (resuming && (!input.paymentRequestId || input.paymentRequestId !== storedRequest?.requestId)) {
+    throw new PublicError(
+      "A payment is already processing for this registration. Retry from the original checkout or contact the organizer.",
+      409,
+    );
+  }
   const paymentRequestId = resuming ? storedRequest?.requestId ?? null : requestedPaymentId;
   const payment = resuming && storedRequest?.paymentMethodId
     ? { paymentMethodId: storedRequest.paymentMethodId }
