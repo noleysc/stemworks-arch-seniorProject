@@ -3,6 +3,7 @@ import { getSupabaseServiceRoleKey, getSupabaseUrl } from "@/lib/supabase/env";
 export async function managedAccountAccess(email: string, id?: string): Promise<{
   auth_id: string | null;
   status: "provisioning" | "pending" | "active" | "revoked";
+  session_version: number;
 } | null> {
   const url = getSupabaseUrl();
   const key = getSupabaseServiceRoleKey();

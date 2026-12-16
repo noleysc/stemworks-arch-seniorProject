@@ -17,9 +17,13 @@ CREATE TABLE IF NOT EXISTS stemworks_accounts.members (
   manage_people boolean NOT NULL DEFAULT false CHECK (NOT manage_people OR role = 'manager'),
   can_remove_app_owners boolean NOT NULL DEFAULT false CHECK (NOT can_remove_app_owners OR role = 'app_owner'),
   auth_removed_at timestamptz,
+  session_version bigint NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK ((temporary_secret IS NOT NULL) = (status IN ('provisioning', 'pending')))
 );
+
+ALTER TABLE stemworks_accounts.members
+  ADD COLUMN IF NOT EXISTS session_version bigint NOT NULL DEFAULT 1;
 
 CREATE UNIQUE INDEX IF NOT EXISTS members_current_email ON stemworks_accounts.members(email) WHERE status <> 'revoked';
 CREATE INDEX IF NOT EXISTS members_email_history ON stemworks_accounts.members(email, created_at DESC);
@@ -82,11 +86,34 @@ CREATE TRIGGER stemworks_sync_account
   AFTER INSERT OR UPDATE OF raw_app_meta_data ON auth.users
   FOR EACH ROW EXECUTE FUNCTION stemworks_accounts.sync_auth_account();
 
+-- A password change must revoke every independently signed Stemworks desk
+-- session, including sessions on other devices. This runs in the same Auth
+-- transaction as the password update, so the version cannot be skipped by an
+-- application failure after Auth accepts the new password.
+CREATE OR REPLACE FUNCTION stemworks_accounts.bump_password_session_version() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.encrypted_password IS DISTINCT FROM NEW.encrypted_password THEN
+    UPDATE stemworks_accounts.members
+       SET session_version = session_version + 1
+     WHERE auth_id = NEW.id AND status = 'active';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION stemworks_accounts.bump_password_session_version() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS stemworks_bump_password_session_version ON auth.users;
+CREATE TRIGGER stemworks_bump_password_session_version
+  AFTER UPDATE OF encrypted_password ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION stemworks_accounts.bump_password_session_version();
+
 -- Edge middleware only needs the status and identity, never invitation secrets.
+DROP FUNCTION IF EXISTS public.stemworks_account_access(text, uuid);
 CREATE OR REPLACE FUNCTION public.stemworks_account_access(account_email text, account_id uuid DEFAULT NULL)
-RETURNS TABLE(auth_id uuid, status text)
+RETURNS TABLE(auth_id uuid, status text, session_version bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT m.auth_id, m.status FROM stemworks_accounts.members m
+  SELECT m.auth_id, m.status, m.session_version FROM stemworks_accounts.members m
   WHERE m.email = account_email OR m.auth_id = account_id
   ORDER BY (m.auth_id = account_id) DESC NULLS LAST, (m.status <> 'revoked') DESC, m.created_at DESC LIMIT 1;
 $$;

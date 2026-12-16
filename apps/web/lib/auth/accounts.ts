@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
@@ -25,6 +25,7 @@ type Member = {
   manage_people: boolean;
   can_remove_app_owners: boolean;
   auth_removed_at: Date | null;
+  session_version: number;
 };
 type Db = Prisma.TransactionClient;
 
@@ -125,6 +126,7 @@ export function accountSession(member: Member, authId: string): DemoSessionState
     role: (member.role === "app_owner" ? "owner" : member.role) satisfies AppRole,
     staffEmail: member.email,
     staffId: authId,
+    sessionVersion: member.session_version,
   };
 }
 
@@ -170,6 +172,36 @@ async function audit(db: Db, actor: string, target: string, action: string) {
     VALUES (${actor}::uuid, ${target}::uuid, ${action})`;
 }
 
+export async function retireFailedInvitation(
+  db: Pick<Db, "$executeRaw">,
+  member: Pick<Member, "id" | "invited_by">,
+  errorCode: string | undefined,
+): Promise<AccountError | null> {
+  const failure = errorCode === "email_exists" || errorCode === "user_already_exists"
+    ? {
+        action: "invite_failed_existing_auth_user",
+        message: "This email already has a Supabase account. Its password was not changed.",
+      }
+    : errorCode === "weak_password"
+      ? {
+          action: "invite_failed_weak_password",
+          message: "This Supabase project’s password policy rejected the temporary password.",
+        }
+      : null;
+  if (!failure) return null;
+
+  // Match the exact still-unlinked reservation. Never remove an Auth user or
+  // another member row merely because it has the same email address.
+  const retired = await db.$executeRaw`UPDATE stemworks_accounts.members
+    SET status = 'revoked', temporary_secret = NULL, auth_removed_at = now()
+    WHERE id = ${member.id}::uuid AND status = 'provisioning' AND auth_id IS NULL`;
+  if (retired === 1 && member.invited_by) {
+    await db.$executeRaw`INSERT INTO stemworks_accounts.activity (actor_id, target_id, action)
+      VALUES (${member.invited_by}::uuid, ${member.id}::uuid, ${failure.action})`;
+  }
+  return new AccountError(failure.message, 409);
+}
+
 export async function listPeople(session: DemoSessionState) {
   const actor = await actorFor(prisma, session);
   const members = await prisma.$queryRaw<Member[]>`SELECT id, email, role, venture, status, invited_by,
@@ -205,7 +237,9 @@ export async function invitePerson(session: DemoSessionState, input: { email: st
       throw new AccountError("This email already has an account or an invitation.", 409);
     }
     const id = randomUUID();
-    const password = String(randomInt(1_000_000_000_000)).padStart(12, "0");
+    // Include every commonly required character class, with enough random
+    // entropy that stricter Supabase password policies can accept invitations.
+    const password = `Aa1!${randomBytes(18).toString("base64url")}`;
     await db.$executeRaw`
       INSERT INTO stemworks_accounts.members (id, email, role, venture, status, invited_by, temporary_secret)
       VALUES (${id}::uuid, ${input.email}, ${input.role}, ${venture}, 'provisioning', ${actor.id}::uuid, ${encrypt(password, id)})`;
@@ -213,13 +247,13 @@ export async function invitePerson(session: DemoSessionState, input: { email: st
     return id;
   });
 
-  await change(async (db) => {
+  const provisioningFailure = await change(async (db) => {
     const actor = await actorFor(db, session);
     const member = await memberById(db, reserved);
     if (!member || member.invited_by !== actor.id || !peopleRoles(actor).includes(input.role)) {
       throw new AccountError("You cannot provision this invitation.", 403);
     }
-    if (member.status === "pending") return;
+    if (member.status === "pending") return null;
     if (member.status !== "provisioning" || !member.temporary_secret) throw new AccountError("The invitation has changed.", 409);
     const { data, error } = await createSupabaseServiceClient().auth.admin.createUser({
       email: member.email,
@@ -227,18 +261,16 @@ export async function invitePerson(session: DemoSessionState, input: { email: st
       password: decrypt(member.temporary_secret, member.id),
       app_metadata: { stemworks_invite_id: member.id },
     });
-    if (error?.code === "email_exists" || error?.code === "user_already_exists") {
-      throw new AccountError("This email already has a Supabase account. Its password was not changed.", 409);
-    }
-    if (error?.code === "weak_password") {
-      throw new AccountError("This Supabase project’s password policy rejected the 12-digit temporary password.", 409);
-    }
+    const permanentFailure = await retireFailedInvitation(db, member, error?.code);
+    if (permanentFailure) return permanentFailure;
     if (error || !data.user) throw new AccountError("Could not create the account. Submit the same invitation to retry.", 503);
     const saved = await memberById(db, member.id);
     if (!saved || saved.auth_id !== data.user.id || saved.status !== "pending") {
       throw new AccountError("Supabase did not finish linking the invitation. Check the deployment configuration.", 503);
     }
+    return null;
   });
+  if (provisioningFailure) throw provisioningFailure;
   return reserved;
 }
 

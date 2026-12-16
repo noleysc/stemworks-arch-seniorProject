@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 
 import { changeAccountPassword, type PasswordChangeSurface } from "@/lib/auth/change-password";
 import { managedAccountAccess } from "@/lib/auth/account-access";
-import { getDemoSession } from "@/lib/auth/session";
+import { getDemoSession, sessionCookieOptions } from "@/lib/auth/session";
 import { messagingAuth } from "@/lib/experiences/messaging-auth";
 
 export async function changePassword(surface: PasswordChangeSurface, form: FormData) {
@@ -19,6 +19,7 @@ export async function changePassword(surface: PasswordChangeSurface, form: FormD
     if (!current || !fresh) return { error: "Password changes are temporarily unavailable." };
     const { data: { user } } = await current.auth.getUser();
     if (!user?.email) return { error: "Sign in again to change your password." };
+    const deskSession = getDemoSession();
     const access = await managedAccountAccess(user.email, user.id);
     if (access && (access.status !== "active" || access.auth_id !== user.id)) {
       return { error: "This account cannot change its password here. Use Stemworks sign-in." };
@@ -26,11 +27,22 @@ export async function changePassword(surface: PasswordChangeSurface, form: FormD
 
     const result = await changeAccountPassword(form, current.auth, fresh.auth, {
       surface,
-      staffEmail: getDemoSession().staffEmail,
+      staffEmail: deskSession.staffEmail,
     });
     if ("ok" in result) {
       const store = cookies();
       for (const { name, value, options } of pendingCookies) store.set(name, value, options);
+      if (deskSession.signedIn && deskSession.staffEmail === user.email &&
+          deskSession.staffId === user.id) {
+        const refreshed = await managedAccountAccess(user.email, user.id);
+        if (refreshed?.status === "active" && refreshed.auth_id === user.id) {
+          const session = sessionCookieOptions({
+            ...deskSession,
+            sessionVersion: refreshed.session_version,
+          });
+          store.set(session.name, session.value, session);
+        }
+      }
     }
     return result;
   } catch {
