@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { wallFirstName } from "@/lib/experiences/catalog";
-import { cardPaymentSchema, chargeTicketPayment, paymentMode } from "@/lib/experiences/payments";
+import { cardPaymentSchema, chargeTicketPayment, paymentMode, type ChargeResult } from "@/lib/experiences/payments";
 import { eventDeskForVenture, eventStripeKey, eventVenture } from "@/lib/experiences/event-scope";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, referralSource, type EventDesk } from "@/lib/experiences/event-desks";
 import { PublicError } from "@/lib/experiences/errors";
@@ -22,13 +22,14 @@ import { soldTicketsByTier, ticketLabels, ticketOrder } from "@/lib/experiences/
 export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   /** Required when the ticket total is greater than $0. Omitted for free tickets. */
   payment: cardPaymentSchema.optional(),
+  paymentRequestId: z.string().uuid().optional(),
   expectedTotalCents: z.number().int().nonnegative().optional(),
 });
 
 export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
   const input = rsvpInputSchema.parse(raw);
-  const { desk, config, receipt } = await prisma.$transaction(async (tx) => {
-    // Lock this event before reading capacity or accepting payment.
+  const prepared = await prisma.$transaction(async (tx) => {
+    // Reserve capacity and persist a recoverable payment request before contacting Stripe.
     await tx.$queryRaw`SELECT "id" FROM "ExperienceEvent" WHERE "slug" = ${slug} FOR UPDATE`;
     const event = await tx.experienceEvent.findUnique({
       where: { slug },
@@ -38,21 +39,49 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
         venture: { select: { key: true } },
         registrations: {
           where: { status: { in: reservedStatuses } },
-          select: { id: true, ticketQuantity: true, tierId: true, ticketMix: true },
+          select: { id: true, guestId: true, ticketQuantity: true, tierId: true, ticketMix: true },
         },
       },
     });
     if (!event) throw new PublicError("That event is not available. Check the link with the organizer.", 404);
     const desk = eventDeskForVenture(event.venture.key);
     const config = emailConfig(desk);
-    const receipt = await purchaseTickets(tx, event, input, desk, {
+    const purchase = await purchaseTickets(tx, event, input, desk, {
       queueTicketEmail: supportsTicketEmail(config?.provider), smsEnabled: Boolean(config && smsConfig(desk)),
     });
-    return { desk, config, receipt };
+    return { desk, config, eventTitle: event.title, ...purchase };
   }, { timeout: 30_000 });
-  if (config?.provider === "gmail" && receipt.confirmationCode) {
+
+  let charge;
+  try {
+    charge = await chargeTicketPayment({
+      amountCents: prepared.amountDueCents,
+      email: prepared.email,
+      phone: prepared.phone,
+      fullName: prepared.fullName,
+      description: `${prepared.eventTitle} · ${prepared.ticketQuantity} tickets`,
+      card: prepared.amountDueCents > 0 ? prepared.payment : null,
+      authorizeOnly: prepared.targetStatus !== "confirmed",
+      stripeKey: eventStripeKey(prepared.desk),
+      idempotencyKey: prepared.paymentRequestId ? `event-registration-${prepared.paymentRequestId}` : undefined,
+      securePaymentMethodOnly: true,
+    });
+  } catch (error) {
+    // A public payment error is definitive (for example, a decline). Unknown transport
+    // failures stay "processing" so a retry reconciles with the same idempotency key.
+    if (error instanceof PublicError) {
+      await prisma.eventRegistration.updateMany({
+        where: { id: prepared.registrationId, paymentStatus: "processing" },
+        data: { status: "cancelled", paymentStatus: "failed" },
+      });
+    }
+    throw error;
+  }
+
+  const receipt = await finalizeRsvp(prepared, charge);
+  if (prepared.config?.provider === "gmail" && receipt.confirmationCode) {
     try {
-      await sendTicketEmail(receipt.confirmationCode, config, desk);
+      await sendTicketEmail(receipt.confirmationCode, prepared.config, prepared.desk);
     } catch {
       // The saved ticket and queued message are still available if dispatch could not start.
       console.warn("Ticket email dispatch could not finish. Check the outbound message queue.");
@@ -88,7 +117,7 @@ async function purchaseTickets(
       requiresApproval: boolean;
       unlockCode: string | null;
     }[];
-    registrations: { id: string; ticketQuantity: number; tierId: string | null; ticketMix: string | null }[];
+    registrations: { id: string; guestId: string; ticketQuantity: number; tierId: string | null; ticketMix: string | null }[];
   },
   input: z.infer<typeof rsvpInputSchema>,
   desk: EventDesk,
@@ -116,8 +145,13 @@ async function purchaseTickets(
     if (saleClosed) throw new PublicError(`${saleClosed} for ${tier.label}.`, 409);
   }
 
-  const ticketsSold = event.registrations.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
-  const soldByTier = soldTicketsByTier(event.registrations);
+  const priorGuest = await tx.guestProfile.findUnique({
+    where: { eventDesk_email: { eventDesk: desk, email: input.email.toLowerCase() } },
+    select: { id: true },
+  });
+  const otherRegistrations = event.registrations.filter(({ guestId }) => guestId !== priorGuest?.id);
+  const ticketsSold = otherRegistrations.reduce((sum, reg) => sum + reg.ticketQuantity, 0);
+  const soldByTier = soldTicketsByTier(otherRegistrations);
   const soldOut = ticketsSold + order.quantity > event.capacity ||
     order.lines.some(({ tier, quantity }) => (soldByTier.get(tier.id) ?? 0) + quantity > tier.quantityAvailable);
   if (order.quantity > event.capacity || order.lines.some(({ tier, quantity }) => quantity > tier.quantityAvailable)) {
@@ -126,7 +160,8 @@ async function purchaseTickets(
   if (soldOut && !event.waitlistEnabled) {
     throw new PublicError("There aren’t enough tickets left for that quantity. Choose fewer tickets.", 409);
   }
-  const status = soldOut ? "waitlisted" : order.lines.some(({ tier }) => tier.requiresApproval) ? "pending" : "confirmed";
+  const status: "confirmed" | "pending" | "waitlisted" =
+    soldOut ? "waitlisted" : order.lines.some(({ tier }) => tier.requiresApproval) ? "pending" : "confirmed";
 
   const email = input.email.toLowerCase();
   const phone = input.phone.trim();
@@ -151,46 +186,60 @@ async function purchaseTickets(
   const existing = await tx.eventRegistration.findUnique({
     where: { eventId_guestId: { eventId: event.id, guestId: guest.id } },
   });
-  if (existing && !["cancelled", "declined"].includes(existing.status)) {
+  const resuming = existing?.paymentStatus === "processing";
+  if (existing && !resuming && !["cancelled", "declined"].includes(existing.status)) {
     throw new PublicError("You already have tickets for this event. Contact the organizer if you need help.", 409);
   }
-  if (existing && existing.amountPaidCents > existing.refundedCents) {
+  if (existing && !resuming && existing.amountPaidCents > existing.refundedCents) {
     throw new PublicError("Contact the organizer about your previous ticket payment before booking again.", 409);
   }
 
   if (amountDueCents > 0 && !input.payment) {
     throw new PublicError("Payment is required for paid tickets. Enter your card details.");
   }
+  const requestedPaymentId = input.paymentRequestId ??
+    (input.payment && "cardNumber" in input.payment ? randomBytes(16).toString("hex") : null);
+  if (amountDueCents > 0 && !requestedPaymentId) {
+    throw new PublicError("Refresh the checkout and try the payment again.");
+  }
+  const storedRequest = parsePendingPaymentRef(existing?.paymentRef);
+  if (resuming && (!input.paymentRequestId || input.paymentRequestId !== storedRequest?.requestId)) {
+    throw new PublicError(
+      "A payment is already processing for this registration. Retry from the original checkout or contact the organizer.",
+      409,
+    );
+  }
+  const paymentRequestId = resuming ? storedRequest?.requestId ?? null : requestedPaymentId;
+  const payment = resuming && storedRequest?.paymentMethodId
+    ? { paymentMethodId: storedRequest.paymentMethodId }
+    : input.payment;
+  if (resuming && (
+    existing.amountDueCents !== amountDueCents ||
+    existing.ticketQuantity !== order.quantity ||
+    existing.tierId !== tier.id
+  )) {
+    throw new PublicError("A payment is already processing for a different ticket order. Contact the organizer before retrying.", 409);
+  }
+  if (resuming && input.payment && "paymentMethodId" in input.payment && !storedRequest?.paymentMethodId) {
+    throw new PublicError("The original secure payment method is unavailable. Contact the organizer before retrying.", 409);
+  }
 
-  const charge = status === "confirmed" || amountDueCents > 0 ? await chargeTicketPayment({
-    amountCents: amountDueCents,
-    email,
-    phone,
-    fullName: input.fullName,
-    description: `${event.title} · ${order.quantity} tickets`,
-    card: amountDueCents > 0 ? input.payment : null,
-    authorizeOnly: status !== "confirmed",
-    stripeKey: eventStripeKey(desk),
-  }) : null;
-
-  const confirmationCode = status === "confirmed" ? await nextConfirmationCode(tx, desk) : null;
   const manageToken = randomBytes(24).toString("base64url");
-  const message = status === "confirmed" ? ticketEmail(confirmationCode!) : registrationNotice(manageToken, status);
   const data = {
-    status,
+    status: status === "confirmed" ? "payment_processing" : status,
     partySize: order.quantity,
     ticketQuantity: order.quantity,
     ticketMix: mix,
     amountDueCents,
-    amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
+    amountPaidCents: 0,
     refundedCents: 0,
-    confirmationCode,
+    confirmationCode: null,
     manageToken,
-    paymentRef: charge?.paymentRef ?? null,
-    paymentStatus: status !== "confirmed" ? (charge ? "authorized" : "unpaid") : amountDueCents === 0 ? "comped" : "paid",
-    paymentBrand: charge?.last4 ? charge.brand : null,
-    paymentLast4: charge?.last4 || null,
-    paidAt: status === "confirmed" ? charge?.paidAt ?? null : null,
+    paymentRef: paymentRequestId ? pendingPaymentRef(paymentRequestId, payment) : null,
+    paymentStatus: "processing",
+    paymentBrand: null,
+    paymentLast4: null,
+    paidAt: null,
     tierId: tier.id,
     showOnGuestWall: input.showOnGuestWall,
     wallName: wallFirstName(input.fullName),
@@ -205,13 +254,14 @@ async function purchaseTickets(
     smsReminderPhone,
     smsReminderConsentAt: smsReminderPhone ? new Date() : null,
     smsReminderDisclosure: smsReminderPhone ? SMS_REMINDER_DISCLOSURE : null,
-    messages: messaging.queueTicketEmail ? { create: message } : undefined,
   };
-  const registration = existing
+  const registration = resuming
+    ? existing
+    : existing
     ? await tx.eventRegistration.update({ where: { id: existing.id }, data })
     : await tx.eventRegistration.create({ data: { ...data, eventId: event.id, guestId: guest.id } });
 
-  for (const vendor of event.vendors) {
+  if (!resuming) for (const vendor of event.vendors) {
     const granted = Boolean(input.vendorOptIns[vendor.businessKey]);
     await tx.vendorConsent.upsert({
       where: { registrationId_vendorId: { registrationId: registration.id, vendorId: vendor.id } },
@@ -257,25 +307,129 @@ async function purchaseTickets(
     }
   }
 
-  if (status === "confirmed" && ticketsSold + order.quantity >= event.capacity) {
-    await tx.experienceEvent.update({ where: { id: event.id }, data: { status: "full" } });
-  }
-
   return {
     registrationId: registration.id,
-    guestId: guest.id,
     eventSlug: event.slug,
-    status,
-    confirmationCode,
-    managePath: `/e/ticket/${registration.manageToken}`,
-    amountPaidCents: status === "confirmed" ? charge?.amountCents ?? 0 : 0,
+    eventId: event.id,
+    targetStatus: status,
+    email,
+    phone,
+    fullName: input.fullName,
+    amountDueCents,
+    paymentRequestId,
+    payment,
+    queueTicketEmail: messaging.queueTicketEmail,
     ticketQuantity: order.quantity,
     tierLabel: tier.label,
-    ticketSummary: ticketLabels(registration, `${order.quantity} × ${tier.label}`),
-    paymentRef: charge?.paymentRef ?? null,
-    paymentBrand: charge?.last4 ? charge.brand : null,
-    paymentLast4: charge?.last4 || null,
-    paymentMode: charge?.mode ?? paymentMode(eventStripeKey(desk)),
+    fallbackTicketSummary: `${order.quantity} × ${tier.label}`,
+  };
+}
+
+export function pendingPaymentRef(
+  requestId: string,
+  payment: z.infer<typeof cardPaymentSchema> | null | undefined,
+) {
+  const paymentMethodId = payment && "paymentMethodId" in payment ? payment.paymentMethodId : "";
+  return `request:${requestId}${paymentMethodId ? `:${paymentMethodId}` : ""}`;
+}
+
+export function parsePendingPaymentRef(ref: string | null | undefined) {
+  if (!ref?.startsWith("request:")) return null;
+  const [requestId, paymentMethodId] = ref.slice("request:".length).split(":", 2);
+  if (!requestId) return null;
+  return { requestId, paymentMethodId: paymentMethodId?.startsWith("pm_") ? paymentMethodId : null };
+}
+
+async function finalizeRsvp(prepared: {
+  registrationId: string;
+  eventId: string;
+  eventSlug: string;
+  targetStatus: "confirmed" | "pending" | "waitlisted";
+  amountDueCents: number;
+  queueTicketEmail: boolean;
+  tierLabel: string;
+  fallbackTicketSummary: string;
+  desk: EventDesk;
+}, charge: ChargeResult) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventRegistration" WHERE "id" = ${prepared.registrationId} FOR UPDATE`;
+    const current = await tx.eventRegistration.findUniqueOrThrow({ where: { id: prepared.registrationId } });
+    if (current.paymentStatus !== "processing") {
+      if (["paid", "authorized", "comped"].includes(current.paymentStatus)) {
+        return registrationReceipt(current, prepared.eventSlug, prepared.tierLabel, eventStripeKey(prepared.desk));
+      }
+      throw new PublicError("This payment request can no longer be completed. Refresh and try again.", 409);
+    }
+
+    const confirmed = prepared.targetStatus === "confirmed";
+    const confirmationCode = confirmed ? await nextConfirmationCode(tx, prepared.desk) : null;
+    const message = confirmed
+      ? ticketEmail(confirmationCode!)
+      : registrationNotice(
+        current.manageToken!,
+        prepared.targetStatus === "pending" ? "pending" : "waitlisted",
+      );
+    const registration = await tx.eventRegistration.update({
+      where: { id: current.id },
+      data: {
+        status: prepared.targetStatus,
+        confirmationCode,
+        amountPaidCents: confirmed ? charge.amountCents : 0,
+        paymentRef: charge.paymentRef,
+        paymentStatus: confirmed ? (prepared.amountDueCents > 0 ? "paid" : "comped")
+          : prepared.amountDueCents > 0 ? "authorized" : "unpaid",
+        paymentBrand: charge.last4 ? charge.brand : null,
+        paymentLast4: charge.last4 || null,
+        paidAt: confirmed ? charge.paidAt : null,
+        messages: prepared.queueTicketEmail ? { create: message } : undefined,
+      },
+    });
+    if (confirmed) {
+      const reserved = await tx.eventRegistration.aggregate({
+        where: { eventId: prepared.eventId, status: { in: reservedStatuses } },
+        _sum: { ticketQuantity: true },
+      });
+      const event = await tx.experienceEvent.findUniqueOrThrow({
+        where: { id: prepared.eventId }, select: { capacity: true },
+      });
+      if ((reserved._sum.ticketQuantity ?? 0) >= event.capacity) {
+        await tx.experienceEvent.updateMany({
+          where: { id: prepared.eventId, status: "open" }, data: { status: "full" },
+        });
+      }
+    }
+    return registrationReceipt(registration, prepared.eventSlug, prepared.tierLabel, eventStripeKey(prepared.desk));
+  });
+}
+
+function registrationReceipt(registration: {
+  id: string;
+  guestId: string;
+  status: string;
+  confirmationCode: string | null;
+  manageToken: string | null;
+  amountPaidCents: number;
+  ticketQuantity: number;
+  ticketMix: string | null;
+  paymentRef: string | null;
+  paymentBrand: string | null;
+  paymentLast4: string | null;
+}, eventSlug: string, tierLabel: string, stripeKey: string) {
+  return {
+    registrationId: registration.id,
+    guestId: registration.guestId,
+    eventSlug,
+    status: registration.status,
+    confirmationCode: registration.confirmationCode,
+    managePath: `/e/ticket/${registration.manageToken}`,
+    amountPaidCents: registration.amountPaidCents,
+    ticketQuantity: registration.ticketQuantity,
+    tierLabel,
+    ticketSummary: ticketLabels(registration, `${registration.ticketQuantity} × ${tierLabel}`),
+    paymentRef: registration.paymentRef,
+    paymentBrand: registration.paymentLast4 ? registration.paymentBrand : null,
+    paymentLast4: registration.paymentLast4,
+    paymentMode: paymentMode(stripeKey),
   };
 }
 

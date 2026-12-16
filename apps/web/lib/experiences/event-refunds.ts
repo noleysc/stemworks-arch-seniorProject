@@ -4,6 +4,7 @@ import { refundPayment } from "@/lib/experiences/payments";
 
 export async function refundEventTicket(registrationId: string, ventureId: string, id: string, amountCents: number, stripeKey?: string) {
   const refund = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventRegistration" WHERE "id" = ${registrationId} FOR UPDATE`;
     const row = await tx.eventRegistration.findFirst({
       where: { id: registrationId, event: { ventureId } }, include: { refunds: { where: { completedAt: null } } },
     });
@@ -23,14 +24,15 @@ export async function refundEventTicket(registrationId: string, ventureId: strin
   if (refund.completedAt) return { ok: true };
   await refundPayment(refund.paymentRef, { amountCents, idempotencyKey: `event-refund-${refund.id}`, stripeKey });
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventRegistration" WHERE "id" = ${refund.registrationId} FOR UPDATE`;
     const claimed = await tx.eventRefund.updateMany({ where: { id: refund.id, completedAt: null }, data: { completedAt: new Date() } });
     if (!claimed.count) return;
     const updated = await tx.eventRegistration.update({
-      where: { id: registrationId }, data: { refundedCents: { increment: amountCents } },
+      where: { id: refund.registrationId }, data: { refundedCents: { increment: refund.amountCents } },
     });
     const full = updated.refundedCents >= updated.amountPaidCents;
     await tx.eventRegistration.update({
-      where: { id: registrationId },
+      where: { id: refund.registrationId },
       data: { paymentStatus: full ? "refunded" : "partially_refunded", status: full ? "cancelled" : undefined, checkedInAt: full ? null : undefined },
     });
     if (full) await tx.experienceEvent.updateMany({ where: { id: updated.eventId, status: "full" }, data: { status: "open" } });

@@ -13,7 +13,7 @@ import {
   roleAllowsPath,
   usesAppShell,
 } from "@/lib/auth/roles";
-import { parseSessionCookie } from "@/lib/auth/session";
+import { parseSessionCookie, sessionCookieOptions, validateStaffSession } from "@/lib/auth/session";
 import { appOwnerViewVenture } from "@/lib/auth/ventures";
 
 test("demo roles map to product language per venture", () => {
@@ -77,6 +77,63 @@ test("session cookie locks a venture role or grants app ownership", () => {
   );
   assert.equal(legacy.signedIn, false);
   assert.equal(parseSessionCookie("owner").signedIn, false);
+});
+
+test("managed desk sessions require the current password session version", async () => {
+  const previous = {
+    secret: process.env.STAFF_SESSION_SECRET,
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    key: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    memberships: process.env.STAFF_MEMBERSHIPS,
+    fetch: globalThis.fetch,
+  };
+  process.env.STAFF_SESSION_SECRET = "test-staff-session-secret";
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
+  process.env.STAFF_MEMBERSHIPS = JSON.stringify({
+    "staff@example.com": { venture: "pampered_soul", role: "manager" },
+  });
+  try {
+    const preVersionCookie = sessionCookieOptions({
+      signedIn: true,
+      appOwner: false,
+      activeVenture: "pampered_soul",
+      role: "manager",
+      staffEmail: "staff@example.com",
+      staffId: "auth-id",
+    });
+    assert.equal(parseSessionCookie(preVersionCookie.value).signedIn, false);
+
+    const cookie = sessionCookieOptions({
+      signedIn: true,
+      appOwner: false,
+      activeVenture: "pampered_soul",
+      role: "manager",
+      staffEmail: "staff@example.com",
+      staffId: "auth-id",
+      sessionVersion: 4,
+    });
+    const state = parseSessionCookie(cookie.value);
+    globalThis.fetch = async () => new Response(JSON.stringify([{
+      auth_id: "auth-id", status: "active", session_version: 4,
+    }]), { status: 200 });
+    assert.equal((await validateStaffSession(state)).signedIn, true);
+
+    globalThis.fetch = async () => new Response(JSON.stringify([{
+      auth_id: "auth-id", status: "active", session_version: 5,
+    }]), { status: 200 });
+    assert.equal((await validateStaffSession(state)).signedIn, false);
+  } finally {
+    if (previous.secret === undefined) delete process.env.STAFF_SESSION_SECRET;
+    else process.env.STAFF_SESSION_SECRET = previous.secret;
+    if (previous.url === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previous.url;
+    if (previous.key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previous.key;
+    if (previous.memberships === undefined) delete process.env.STAFF_MEMBERSHIPS;
+    else process.env.STAFF_MEMBERSHIPS = previous.memberships;
+    globalThis.fetch = previous.fetch;
+  }
 });
 
 test("the app owner command board follows the viewed venture", () => {
