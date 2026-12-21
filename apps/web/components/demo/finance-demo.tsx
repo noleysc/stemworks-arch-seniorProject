@@ -8,9 +8,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { DemoAccountingPayment, DemoInvoice, DemoJournalEntry, DemoJournalLine, DemoLedgerAccount } from "@/generated/demo-client";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import type { financialReport } from "@/lib/demo/financial-reports";
+import { documentEvent, paymentEvent } from "@/lib/demo/finance-forms";
 import { accountTypes, financeRoles } from "@/lib/demo/finance-input";
 import { button, Field, input, money, panel, postJson, primary, today } from "./demo-ui";
+import { DollarField, readCents } from "./finance-amount-field";
 import { OpeningForm, JournalForm } from "./finance-journal-form";
+import { FinanceRecordsTable } from "./finance-records-table";
 
 const base = "/api/v1/financial";
 type Report = Awaited<ReturnType<typeof financialReport>>;
@@ -22,7 +25,7 @@ type Access = { actor: string; demoPersonas: boolean; grants: { email: string; r
 type Serialized<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] };
 type Entry = Serialized<DemoJournalEntry> & { lines: DemoJournalLine[]; reversal: { id: string }[] };
 type Payment = Serialized<DemoAccountingPayment>;
-type Document = Serialized<DemoInvoice> & { outstandingCents: number };
+type Document = Serialized<DemoInvoice> & { outstandingCents: number; lines: { description: string }[] };
 type BankData = {
   items: { id: string; state: string; date: string; description: string; amountCents: number; status: string; confirmed: boolean;
     candidates: { id: string; reference: string; date: string }[] }[];
@@ -219,10 +222,6 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
   </>;
 }
 
-function eventPayload(eventType: string, details: object, eventId = crypto.randomUUID()) {
-  return { eventId, eventType, currency: "USD", sourceModule: "demo-operations", ...details };
-}
-
 function Transactions({ data, action, readonly, admin }: { data: Workspace; action: FormAction; readonly: boolean; admin: boolean }) {
   const [kind, setKind] = useState("invoice");
   const [paymentKind, setPaymentKind] = useState("payment.completed");
@@ -231,12 +230,9 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
       <h2 className="text-lg font-semibold">Issue an invoice or enter a bill</h2>
       <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
         const values = formValues(event);
-        void action("events", eventPayload(kind === "invoice" ? "invoice.created" : "bill.created", {
-          document: {
-            kind, reference: values.reference, party: values.party, issueDate: values.issueDate, dueDate: values.dueDate,
-            items: [{ description: values.description, amountCents: Number(values.amountCents) }],
-          },
-        }));
+        const amountCents = readCents(event);
+        if (amountCents === null) return;
+        void action("events", documentEvent(kind, values, amountCents));
       }}>
         <Field label="Document type"><select className={input} value={kind} onChange={(e) => setKind(e.target.value)}><option value="invoice">Customer invoice</option><option value="bill">Vendor bill</option></select></Field>
         <Field label="Reference"><input className={input} name="reference" required /></Field>
@@ -244,17 +240,16 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
         <Field label="Issue date"><input className={input} name="issueDate" type="date" defaultValue={today()} required /></Field>
         <Field label="Due date"><input className={input} name="dueDate" type="date" defaultValue={today()} required /></Field>
         <Field label="Line description"><input className={input} name="description" required /></Field>
-        <CentsField label="Amount (cents)" /><button className={`${primary} self-end`}>{admin ? "Post document" : "Submit for approval"}</button>
+        <DollarField /><button className={`${primary} self-end`}>{admin ? "Post document" : "Submit for approval"}</button>
       </form>
     </section>}
     {!readonly && <section className={panel}>
       <h2 className="text-lg font-semibold">Record payment, expense, or refund</h2>
       <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
         const values = formValues(event);
-        void action("events", eventPayload(paymentKind, { payment: {
-          reference: values.reference, date: values.date, amountCents: Number(values.amountCents),
-          invoiceId: values.invoiceId || undefined, originalRef: values.originalRef || undefined,
-        } }, values.eventId || undefined));
+        const amountCents = readCents(event);
+        if (amountCents === null) return;
+        void action("events", paymentEvent(paymentKind, values, amountCents));
       }}>
         <Field label="Event type"><select className={input} value={paymentKind} onChange={(e) => setPaymentKind(e.target.value)}>
           <option value="payment.completed">Customer payment</option><option value="invoice.paid">Invoice paid (same payment)</option>
@@ -274,15 +269,13 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
           </select>
         </Field>}
         <Field label="Payment date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <CentsField label="Amount (cents)" /><Field label="Event identifier (optional)"><input className={input} name="eventId" placeholder="For replay testing" /></Field>
+        <DollarField /><Field label="Event identifier (optional)"><input className={input} name="eventId" placeholder="For replay testing" /></Field>
         <button className={`${primary} self-end`}>{admin ? "Record event" : "Submit for approval"}</button>
       </form>
     </section>}
     <section className={panel}>
       <h2 className="text-lg font-semibold">Receivables, payables and payments</h2>
-      {!data.documents.length && <p>No invoices or bills yet.</p>}
-      {data.documents.map((doc) => <p key={doc.id} className="text-sm">{doc.kind} {doc.reference} · {doc.party} · {money(doc.amountCents)} total · {money(doc.outstandingCents)} remaining</p>)}
-      {data.payments.map((payment) => <p key={payment.id} className="text-sm">{payment.date.slice(0, 10)} · {payment.kind} · {payment.reference} · {money(payment.amountCents)}</p>)}
+      <FinanceRecordsTable documents={data.documents} payments={data.payments} />
     </section>
     {admin && <section className={panel}>
       <h2 className="text-lg font-semibold">Review and retry financial events</h2>
