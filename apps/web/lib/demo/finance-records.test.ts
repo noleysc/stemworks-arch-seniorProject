@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
-  buildFinanceRecords, documentStatus, emptyFilters, filterFinanceRecords, localCalendarDate, sortFinanceRecords,
+  buildFinanceRecords, dateRangeError, documentStatus, emptyFilters, filterFinanceRecords, localCalendarDate, sortFinanceRecords,
   type SourceDocument, type SourcePayment,
 } from "./finance-records";
 
@@ -114,4 +114,33 @@ test("Overdue uses the local calendar date, not the UTC date, at the day boundar
   } finally {
     if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz;
   }
+});
+
+test("date filters are inclusive and combine with search, type, status and sorting", () => {
+  const range = (from: string, to: string, extra: Partial<typeof emptyFilters> = {}) =>
+    refs(filterFinanceRecords(records, { ...emptyFilters, from, to, ...extra }));
+  // Both boundaries are inclusive: records dated exactly on the start or end date are kept.
+  assert.deepEqual(range("2026-01-10", "2026-01-20"), ["INV-100", "INV-101", "EXP-1", "BP-1"]);
+  assert.deepEqual(range("2026-02-05", "2026-02-05"), ["REF-1"], "a one-day range");
+  assert.deepEqual(range("2026-02-01", ""), ["PAY-1", "PAY-2", "REF-1"], "open-ended start");
+  assert.deepEqual(range("", "2026-01-05"), ["B-7", "OPEN-1"], "open-ended end");
+  assert.deepEqual(range("2026-01-01", "2026-01-31", { type: "invoice" }), ["INV-100", "INV-101"]);
+  assert.deepEqual(range("2026-01-01", "2026-01-31", { status: "overdue" }), ["B-7"]);
+  assert.deepEqual(range("2026-01-01", "2026-12-31", { query: "acme" }), ["INV-100", "PAY-1", "PAY-2", "REF-1"]);
+  assert.deepEqual(range("2027-01-01", "2027-12-31"), [], "no records in range");
+  const sorted = sortFinanceRecords(filterFinanceRecords(records, { ...emptyFilters, from: "2026-01-15", to: "2026-02-03" }), { key: "amount", direction: "desc" });
+  assert.deepEqual(refs(sorted), ["EXP-1", "PAY-2", "INV-101", "PAY-3", "BP-1", "PAY-1"]);
+});
+
+test("invalid date ranges are reported and match no records", () => {
+  assert.equal(dateRangeError("", ""), null);
+  assert.equal(dateRangeError("2026-01-31", "2026-01-31"), null);
+  assert.equal(dateRangeError("2026-02-01", "2026-01-31"), "The start date must be on or before the end date.");
+  for (const bad of ["2026-02-30", "2026-13-01", "26-01-01", "January 1", "2026/01/01"]) {
+    assert.equal(dateRangeError(bad, ""), "Enter dates as valid calendar dates (YYYY-MM-DD).", bad);
+  }
+  assert.deepEqual(filterFinanceRecords(records, { ...emptyFilters, from: "2026-02-01", to: "2026-01-31" }), []);
+  assert.deepEqual(filterFinanceRecords(records, { ...emptyFilters, from: "2026-02-30" }), []);
+  // Clearing filters (emptyFilters) restores every record.
+  assert.equal(filterFinanceRecords(records, emptyFilters).length, records.length);
 });

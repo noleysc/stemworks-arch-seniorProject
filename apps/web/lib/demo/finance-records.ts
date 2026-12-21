@@ -91,13 +91,36 @@ function paymentDescription(kind: RecordType, doc?: SourceDocument, original?: S
   return `Applied to ${doc.kind} ${doc.reference}`;
 }
 
-export type RecordFilters = { query: string; type: RecordType | "all"; status: RecordStatus | "all" };
-export const emptyFilters: RecordFilters = { query: "", type: "all", status: "all" };
+/** `from` and `to` are optional YYYY-MM-DD bounds on the record date; both are inclusive. */
+export type RecordFilters = { query: string; type: RecordType | "all"; status: RecordStatus | "all"; from?: string; to?: string };
+export const emptyFilters: RecordFilters = { query: "", type: "all", status: "all", from: "", to: "" };
 
-/** Case-insensitive search across reference, party, description and type; every word must match. */
+const isCalendarDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, dayOfMonth] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, dayOfMonth));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === dayOfMonth;
+};
+
+/** Returns a message when the optional date range is unusable, otherwise null. Equal dates are a valid one-day range. */
+export function dateRangeError(from = "", to = ""): string | null {
+  if ((from && !isCalendarDate(from)) || (to && !isCalendarDate(to))) return "Enter dates as valid calendar dates (YYYY-MM-DD).";
+  if (from && to && from > to) return "The start date must be on or before the end date.";
+  return null;
+}
+
+/**
+ * Case-insensitive search across reference, party, description and type (every word must match),
+ * combined with type, status and inclusive date filters. An invalid date range matches nothing,
+ * so the table never shows results for a range it could not apply.
+ */
 export function filterFinanceRecords(records: FinanceRecord[], filters: RecordFilters): FinanceRecord[] {
+  const { from = "", to = "" } = filters;
+  if (dateRangeError(from, to)) return [];
   const words = filters.query.toLowerCase().split(/\s+/).filter(Boolean);
   return records.filter((record) => {
+    if (from && record.date < from) return false;
+    if (to && record.date > to) return false;
     if (filters.type !== "all" && record.type !== filters.type) return false;
     if (filters.status !== "all" && record.status !== filters.status) return false;
     if (!words.length) return true;

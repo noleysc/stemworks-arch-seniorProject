@@ -2,13 +2,14 @@
 
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { financeRecordsCsv, financeRecordsFilename } from "@/lib/demo/finance-csv";
 import {
-  buildFinanceRecords, defaultSort, emptyFilters, filterFinanceRecords, localCalendarDate, recordStatuses, recordTypes, sortFinanceRecords,
-  statusLabels, typeLabels, type RecordFilters, type RecordSort, type RecordStatus, type SortKey, type SourceDocument,
+  buildFinanceRecords, dateRangeError, defaultSort, emptyFilters, filterFinanceRecords, localCalendarDate, recordStatuses, recordTypes, sortFinanceRecords,
+  statusLabels, typeLabels, type FinanceRecord, type RecordFilters, type RecordSort, type RecordStatus, type SortKey, type SourceDocument,
   type SourcePayment,
 } from "@/lib/demo/finance-records";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,8 @@ export function FinanceRecordsTable({ documents, payments }: { documents: Source
   const [sort, setSort] = useState<RecordSort>(defaultSort);
   const records = useMemo(() => buildFinanceRecords(documents, payments, localCalendarDate()), [documents, payments]);
   const visible = useMemo(() => sortFinanceRecords(filterFinanceRecords(records, filters), sort), [records, filters, sort]);
-  const filtered = filters.query.trim() !== "" || filters.type !== "all" || filters.status !== "all";
+  const rangeError = dateRangeError(filters.from, filters.to);
+  const filtered = filters.query.trim() !== "" || filters.type !== "all" || filters.status !== "all" || Boolean(filters.from || filters.to);
   const toggleSort = (key: SortKey) => setSort((current) => current.key === key
     ? { key, direction: current.direction === "asc" ? "desc" : "asc" } : { key, direction: "desc" });
 
@@ -40,7 +42,7 @@ export function FinanceRecordsTable({ documents, payments }: { documents: Source
   }
 
   return <div className="space-y-3">
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]">
       <Field label="Search records">
         <input className={input} type="search" value={filters.query} placeholder="Reference, customer, vendor or description"
           onChange={(event) => setFilters({ ...filters, query: event.target.value })} />
@@ -57,10 +59,26 @@ export function FinanceRecordsTable({ documents, payments }: { documents: Source
           {recordStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </select>
       </Field>
+      <Field label="From date">
+        <input className={input} type="date" value={filters.from} max={filters.to || undefined} aria-invalid={Boolean(rangeError)}
+          onChange={(event) => setFilters({ ...filters, from: event.target.value })} />
+      </Field>
+      <Field label="Through date">
+        <input className={input} type="date" value={filters.to} min={filters.from || undefined} aria-invalid={Boolean(rangeError)}
+          onChange={(event) => setFilters({ ...filters, to: event.target.value })} />
+      </Field>
       <button type="button" className={cn(button, "self-end")} disabled={!filtered} onClick={() => setFilters(emptyFilters)}>Clear filters</button>
     </div>
-    <p className="text-xs text-stone-500" aria-live="polite">Showing {visible.length} of {records.length} records. Amounts are listed per record and are not totaled across types.</p>
-    {!visible.length ? <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-600">
+    {rangeError && <p role="alert" className="text-sm text-red-700">{rangeError}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-stone-500" aria-live="polite">Showing {visible.length} of {records.length} records. Amounts are listed per record and are not totaled across types.</p>
+      <button type="button" className={button} disabled={!visible.length} onClick={() => downloadCsv(visible)}>
+        <Download aria-hidden className="h-4 w-4" />Download CSV ({visible.length})
+      </button>
+    </div>
+    {rangeError ? <div className="rounded-xl border border-dashed border-red-200 p-6 text-center text-sm text-stone-600">
+      <p className="font-medium text-stone-800">Fix the date range to see matching records.</p>
+    </div> : !visible.length ? <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-600">
       <p className="font-medium text-stone-800">No records match your search or filters.</p>
       <button type="button" className={cn(button, "mt-3")} onClick={() => setFilters(emptyFilters)}>Clear filters</button>
     </div> : <div className="rounded-xl border border-stone-200">
@@ -95,6 +113,16 @@ export function FinanceRecordsTable({ documents, payments }: { documents: Source
       </Table>
     </div>}
   </div>;
+}
+
+/** Downloads exactly the rows on screen, in the same order. Runs entirely in the browser. */
+function downloadCsv(records: FinanceRecord[]) {
+  const url = URL.createObjectURL(new Blob([financeRecordsCsv(records)], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = financeRecordsFilename(localCalendarDate());
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function SortHead({ label, sortKey, sort, onSort, className }: {

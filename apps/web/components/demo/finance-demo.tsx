@@ -12,6 +12,7 @@ import { documentEvent, paymentEvent } from "@/lib/demo/finance-forms";
 import { accountTypes, financeRoles } from "@/lib/demo/finance-input";
 import { button, Field, input, money, panel, postJson, primary, today } from "./demo-ui";
 import { DollarField, readCents } from "./finance-amount-field";
+import { CashFlowChart, ProfitabilityChart, ProfitLossChart } from "./finance-overview-charts";
 import { OpeningForm, JournalForm } from "./finance-journal-form";
 import { FinanceRecordsTable } from "./finance-records-table";
 
@@ -172,12 +173,17 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
 }) {
   const report = data.overview.report;
   const [metric, setMetric] = useState("");
-  const metrics = [
-    ["Gross revenue", report.grossRevenueCents, "revenue"], ["Net revenue", report.netRevenueCents, "revenue"],
-    ["Expenses", report.expensesCents, "expense"], ["COGS", report.cogsCents, "cogs"],
-    ["Gross profit", report.grossProfitCents, "profit"], ["Net income", report.netIncomeCents, "profit"],
-    ["Ledger cash", report.ledgerCashCents, "cash"], ["Receivables", report.receivablesCents, "invoice"],
-    ["Payables", report.payablesCents, "bill"],
+  // Same nine metrics and drill-down keys as before, grouped by what they measure.
+  const metricGroups = [
+    { title: "Profit and loss", note: `${report.query.basis === "cash" ? "Cash" : "Accrual"} basis · selected period`, items: [
+      ["Gross revenue", report.grossRevenueCents, "revenue"], ["Net revenue", report.netRevenueCents, "revenue"],
+      ["COGS", report.cogsCents, "cogs"], ["Gross profit", report.grossProfitCents, "profit"],
+      ["Expenses", report.expensesCents, "expense"], ["Net income", report.netIncomeCents, "profit"],
+    ] },
+    { title: "Cash and open balances", note: "As of the through date", items: [
+      ["Ledger cash", report.ledgerCashCents, "cash"], ["Receivables", report.receivablesCents, "invoice"],
+      ["Payables", report.payablesCents, "bill"],
+    ] },
   ] as const;
   const codes = new Set(report.rows.filter((row) => metric === "profit" ? ["revenue", "expense", "cogs"].includes(row.type)
     : metric === "cash" ? row.code === "1000" : row.type === metric).map((row) => row.code));
@@ -195,11 +201,17 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
         <button className={`${button} self-end`}>Show report</button>
       </form>
       <p className="text-sm">Posted actuals · {report.query.basis} basis · {data.overview.pendingEvents} awaiting approval. Reconciled cash: {report.reconciledCashCents === null ? "No statement reconciled" : `${money(report.reconciledCashCents)} as of ${report.reconciledAsOf}`}.</p>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {metrics.map(([label, amount, key]) => <button type="button" key={label} className="rounded-xl border p-3 text-left hover:bg-stone-50" onClick={() => setMetric(key)}>
-          <span className="block text-sm">{label}</span><strong className="text-lg">{money(amount)}</strong>
-        </button>)}
-      </div>
+      {metricGroups.map((group) => <div key={group.title} className="space-y-2">
+        <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">{group.title}<span className="text-xs font-normal text-stone-500">{group.note}</span></h3>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {group.items.map(([label, amount, key]) => <button type="button" key={label} aria-pressed={metric === key}
+            className={`rounded-xl border p-3 text-left hover:bg-stone-50 ${metric === key ? "border-stone-900" : ""}`} onClick={() => setMetric(key)}>
+            <span className="block text-sm text-stone-600">{label}</span>
+            <strong className={`text-lg ${amount < 0 ? "text-red-700" : ""}`}>{money(amount)}</strong>
+            {amount < 0 && (label === "Net income" || label === "Gross profit") && <span className="block text-xs text-red-700">Loss</span>}
+          </button>)}
+        </div>
+      </div>)}
       <p className="text-sm">Gross margin: {report.grossMarginBasisPoints === null ? "N/A" : `${report.grossMarginBasisPoints / 100}%`} · Net margin: {report.netMarginBasisPoints === null ? "N/A" : `${report.netMarginBasisPoints / 100}%`}</p>
       {metric && <div className="max-h-72 overflow-auto border-t pt-2 text-sm" aria-live="polite">
         <h3 className="font-semibold">Underlying {metric} records</h3>
@@ -209,6 +221,11 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
           : report.drilldown.filter((row) => (metric === "cash" || row.withinPeriod) && row.lines.some((line) => codes.has(line.accountCode)))
             .map((row) => <p key={row.id}>#{row.number} · {row.date} · {row.description} · {row.lines.filter((line) => codes.has(line.accountCode)).map((line) => `${line.accountCode}: ${money(line.debitCents - line.creditCents)}`).join(", ")}</p>)}
       </div>}
+    </section>
+    <section aria-label="Financial charts" className="grid gap-5 lg:grid-cols-2">
+      <ProfitLossChart report={report} />
+      <ProfitabilityChart report={report} />
+      <div className="lg:col-span-2"><CashFlowChart report={report} /></div>
     </section>
     <section className={panel}>
       <h2 className="text-lg font-semibold">Balance sheet and cash flow</h2>
