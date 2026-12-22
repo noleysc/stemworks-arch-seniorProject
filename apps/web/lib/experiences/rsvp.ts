@@ -54,6 +54,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
 
   let charge;
   try {
+    const stripeKey = eventStripeKey(prepared.desk);
     charge = await chargeTicketPayment({
       amountCents: prepared.amountDueCents,
       email: prepared.email,
@@ -62,9 +63,9 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
       description: `${prepared.eventTitle} · ${prepared.ticketQuantity} tickets`,
       card: prepared.amountDueCents > 0 ? prepared.payment : null,
       authorizeOnly: prepared.targetStatus !== "confirmed",
-      stripeKey: eventStripeKey(prepared.desk),
+      stripeKey,
       idempotencyKey: prepared.paymentRequestId ? `event-registration-${prepared.paymentRequestId}` : undefined,
-      securePaymentMethodOnly: true,
+      securePaymentMethodOnly: Boolean(stripeKey),
     });
   } catch (error) {
     // A public payment error is definitive (for example, a decline). Unknown transport
