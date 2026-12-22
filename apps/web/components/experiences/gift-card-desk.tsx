@@ -224,6 +224,7 @@ export function GiftCardDesk({
             <div className="space-y-1.5">
               <Label htmlFor="gift-amount">Amount (USD)</Label>
               <Input id="gift-amount" name="amount" required inputMode="decimal" placeholder="100" />
+              <p className="text-sm text-slate-600">Staff can issue any amount from $1 to $1,000.</p>
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -320,7 +321,8 @@ export function GiftCardDesk({
                       </p>
                       <p className="mt-1 break-words text-sm text-slate-700">
                         {giftKindLabel(gift.kind)} for {gift.recipientName}
-                        {gift.recipientEmail ? ` (${gift.recipientEmail})` : ""} · from {gift.purchaserName}
+                        {gift.recipientEmail ? ` (${gift.recipientEmail})` : ""}
+                        {gift.purchaserName !== gift.recipientName ? ` · from ${gift.purchaserName}` : ""}
                         {gift.purchaserEmail ? ` (${gift.purchaserEmail})` : ""}
                       </p>
                       <p className="mt-1 break-words text-sm text-slate-600">

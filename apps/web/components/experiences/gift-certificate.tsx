@@ -29,6 +29,8 @@ export function GiftCertificate({
   code: string;
 }) {
   const [copied, setCopied] = useState(false);
+  // A desk sale with no buyer named is recorded as bought by the recipient, so "From" would only repeat "For".
+  const showFrom = gift.purchaserName.trim().toLowerCase() !== gift.recipientName.trim().toLowerCase();
 
   async function copy() {
     try {
@@ -56,10 +58,12 @@ export function GiftCertificate({
             <dt className="text-slate-600">For</dt>
             <dd className="break-words font-medium">{gift.recipientName}</dd>
           </div>
-          <div>
-            <dt className="text-slate-600">From</dt>
-            <dd className="break-words font-medium">{gift.purchaserName}</dd>
-          </div>
+          {showFrom ? (
+            <div>
+              <dt className="text-slate-600">From</dt>
+              <dd className="break-words font-medium">{gift.purchaserName}</dd>
+            </div>
+          ) : null}
         </dl>
         {gift.message ? (
           <p className="mt-4 whitespace-pre-line break-words border-l-2 border-slate-300 pl-3 text-sm italic text-slate-700">
@@ -67,7 +71,7 @@ export function GiftCertificate({
           </p>
         ) : null}
         <p className="mt-5 text-xs font-medium uppercase tracking-[0.18em] text-slate-600">Gift code</p>
-        <p className="mt-1 break-all rounded-2xl bg-slate-100 px-4 py-3 font-mono text-lg font-semibold tracking-wide">
+        <p className="mt-1 break-all rounded-2xl bg-slate-100 px-4 py-3 font-mono text-sm font-semibold tracking-wide sm:text-lg">
           {code}
         </p>
         <p className="mt-4 text-xs leading-5 text-slate-600">

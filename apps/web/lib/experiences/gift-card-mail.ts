@@ -26,12 +26,16 @@ export function giftEmailContent(gift: GiftEmail, origin: string) {
   const what = gift.kind === "voucher" && gift.serviceTitle
     ? `a gift voucher for ${gift.serviceTitle}`
     : `a ${formatMoney(gift.valueCents)} gift card`;
+  // A desk sale with no buyer named is recorded as bought by the recipient.
+  const selfBought = gift.purchaserName.trim().toLowerCase() === gift.recipientName.trim().toLowerCase();
   const lines = [
     `Hi ${oneLine(gift.recipientName)},`,
     "",
     gift.replaced
       ? `Here is the new code for your ${spa} ${giftKindLabel(gift.kind).toLowerCase()}. Your earlier code no longer works.`
-      : `${oneLine(gift.purchaserName)} sent you ${what} at ${spa}.`,
+      : selfBought
+        ? `Here is your ${what.replace(/^a /, "")} at ${spa}.`
+        : `${oneLine(gift.purchaserName)} sent you ${what} at ${spa}.`,
     ...(gift.message && !gift.replaced ? ["", `"${gift.message.trim()}"`] : []),
     "",
     `Your gift code: ${gift.code}`,
@@ -46,7 +50,11 @@ export function giftEmailContent(gift: GiftEmail, origin: string) {
   return {
     senderName: spa,
     to: [gift.to],
-    subject: oneLine(gift.replaced ? `Your new ${spa} gift code` : `${gift.purchaserName} sent you a gift from ${spa}`),
+    subject: oneLine(
+      gift.replaced ? `Your new gift code for ${spa}`
+        : selfBought ? `Your gift code for ${spa}`
+          : `${gift.purchaserName} sent you a gift from ${spa}`,
+    ),
     text: lines.join("\n"),
   };
 }
