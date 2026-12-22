@@ -61,6 +61,7 @@ export function ServiceBookForm({
     paymentLast4?: string | null;
     paymentBrand?: string | null;
     giftAppliedCents?: number;
+    amountPaidCents?: number;
   } | null>(null);
   const [giftInput, setGiftInput] = useState("");
   const [gift, setGift] = useState<(GiftBalance & { code: string }) | null>(null);
@@ -146,6 +147,7 @@ export function ServiceBookForm({
           paymentLast4?: string | null;
           paymentBrand?: string | null;
           giftAppliedCents?: number;
+          amountPaidCents?: number;
         };
       }>(
         "/api/experiences/appointments",
@@ -185,6 +187,7 @@ export function ServiceBookForm({
         paymentLast4: payload.appointment.paymentLast4,
         paymentBrand: payload.appointment.paymentBrand,
         giftAppliedCents: payload.appointment.giftAppliedCents,
+        amountPaidCents: payload.appointment.amountPaidCents,
       });
       setGift(null);
       setGiftError(null);
@@ -216,7 +219,9 @@ export function ServiceBookForm({
           {receipt.serviceTitle} · {receipt.appointmentOn} · {receipt.startsAtLabel}
           {receipt.giftAppliedCents ? ` · ${formatMoney(receipt.giftAppliedCents)} paid by gift` : ""}
           {receipt.paymentStatus === "paid" && receipt.paymentLast4 && receipt.paymentBrand !== "gift"
-            ? ` · charged ${receipt.paymentBrand ?? "card"} ···· ${receipt.paymentLast4}`
+            ? receipt.giftAppliedCents && receipt.amountPaidCents != null
+              ? ` · ${formatMoney(receipt.amountPaidCents - receipt.giftAppliedCents)} charged to ${receipt.paymentBrand ?? "card"} ···· ${receipt.paymentLast4}`
+              : ` · charged ${receipt.paymentBrand ?? "card"} ···· ${receipt.paymentLast4}`
             : ""}
         </p>
         {receipt.confirmationCode ? (
@@ -393,7 +398,7 @@ export function ServiceBookForm({
                   spellCheck={false}
                   placeholder="GIFT-XXXX-XXXX-XXXX-XXXX"
                   aria-describedby={giftError ? "giftCode-error" : undefined}
-                  className="min-w-0 flex-1 bg-white font-mono"
+                  className="min-w-[15rem] flex-1 bg-white font-mono"
                 />
                 <Button
                   type="button"

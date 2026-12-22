@@ -64,7 +64,7 @@ export function GiftBalanceCheck() {
             autoCapitalize="characters"
             spellCheck={false}
             placeholder="GIFT-XXXX-XXXX-XXXX-XXXX"
-            className="min-w-0 flex-1 bg-white font-mono"
+            className="min-w-[15rem] flex-1 bg-white font-mono"
           />
           <Button type="submit" variant="outline" disabled={pending}>
             {pending ? "Checking…" : "Check balance"}

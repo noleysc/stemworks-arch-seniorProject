@@ -4,7 +4,9 @@
 
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { loadStripe, type Stripe, type StripeCardElement } from "@stripe/stripe-js";
+import type { Stripe, StripeCardElement } from "@stripe/stripe-js";
+// The pure entry loads Stripe.js only when loadStripe runs, so demo mode makes no third-party requests.
+import { loadStripe } from "@stripe/stripe-js/pure";
 
 import { GiftCertificate, type GiftCertificateDetails } from "@/components/experiences/gift-certificate";
 import { Button } from "@/components/ui/button";
@@ -93,7 +95,13 @@ export function GiftPurchaseForm({
     if (pending) return;
     const form = new FormData(event.currentTarget);
     if (amountProblem || !amountCents) {
-      setError(amountProblem ?? "Choose a gift amount.");
+      if (customAmount && amountProblem) {
+        // The reason is already shown under the amount field.
+        setError(null);
+        document.getElementById(`${fieldId}-amount`)?.focus();
+      } else {
+        setError(amountProblem ?? "Choose a gift amount.");
+      }
       return;
     }
     const purchaserName = String(form.get("purchaserName") ?? "").trim();
