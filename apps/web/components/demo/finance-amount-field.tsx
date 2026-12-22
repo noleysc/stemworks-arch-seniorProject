@@ -41,3 +41,14 @@ export function readCents(event: FormEvent<HTMLFormElement>, name = "amount") {
   field.reportValidity();
   return null;
 }
+
+/** Controlled "$" text input for amounts held as strings in component state (journal lines, balances). */
+export function MoneyInput({ value, onChange, invalid = false, describedBy, placeholder = "0.00", required = false, ariaLabel }: {
+  value: string; onChange: (value: string) => void; invalid?: boolean; describedBy?: string; placeholder?: string; required?: boolean; ariaLabel?: string;
+}) {
+  return <span className="relative block">
+    <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-stone-500">$</span>
+    <input className={cn(input, "pl-7 tabular-nums")} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value}
+      required={required} aria-label={ariaLabel} aria-invalid={invalid} aria-describedby={describedBy} onChange={(event) => onChange(event.target.value)} />
+  </span>;
+}

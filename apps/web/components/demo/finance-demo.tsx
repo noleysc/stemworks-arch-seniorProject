@@ -11,8 +11,10 @@ import type { financialReport } from "@/lib/demo/financial-reports";
 import { documentEvent, paymentEvent } from "@/lib/demo/finance-forms";
 import { accountTypes, financeRoles } from "@/lib/demo/finance-input";
 import { button, Field, input, money, panel, postJson, primary, today } from "./demo-ui";
+import { BankWorkspace, type BankWorkspaceData } from "./finance-bank-workspace";
 import { DollarField, readCents } from "./finance-amount-field";
 import { CashFlowChart, ProfitabilityChart, ProfitLossChart } from "./finance-overview-charts";
+import { JournalHistoryTable } from "./finance-journal-history";
 import { OpeningForm, JournalForm } from "./finance-journal-form";
 import { FinanceRecordsTable } from "./finance-records-table";
 
@@ -27,12 +29,8 @@ type Serialized<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] };
 type Entry = Serialized<DemoJournalEntry> & { lines: DemoJournalLine[]; reversal: { id: string }[] };
 type Payment = Serialized<DemoAccountingPayment>;
 type Document = Serialized<DemoInvoice> & { outstandingCents: number; lines: { description: string }[] };
-type BankData = {
-  items: { id: string; state: string; date: string; description: string; amountCents: number; status: string; confirmed: boolean;
-    candidates: { id: string; reference: string; date: string }[] }[];
-  statements: { endingDate: string; endingCents: number }[];
-};
-type Statement = { differenceCents: number; ledgerCents: number; timingCents: number; adjustedLedgerCents: number; unmatchedBankItems: number };
+// The reconciliation endpoint returns each bank item with its reference fields; see lib/demo/reconciliation.ts bankOverview.
+type BankData = BankWorkspaceData;
 type Workspace = {
   overview: Overview; accounts: DemoLedgerAccount[]; entries: Entry[]; documents: Document[]; payments: Payment[];
   events: { eventId: string; status: string; eventType: string; error: string | null }[];
@@ -143,7 +141,7 @@ export function FinanceDemo({ accountOwner }: { accountOwner: boolean }) {
           {tab === "Overview" && <ReportPanel data={data} basis={basis} range={range} setBasis={setBasis} setRange={setRange} />}
           {tab === "Transactions" && <Transactions data={data} action={action} readonly={readonly} admin={admin} />}
           {tab === "Journal" && <Journal data={data} action={action} readonly={readonly} admin={admin} />}
-          {tab === "Bank" && <Bank data={data.bank} admin={admin} action={action} />}
+          {tab === "Bank" && <BankWorkspace data={data.bank} admin={admin} action={action} />}
           {tab === "Settings" && <Settings data={data} admin={admin} action={action} />}
         </fieldset>
       </>}
@@ -306,9 +304,7 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
   </>;
 }
 
-function CentsField({ label, signed = false, name = "amountCents" }: { label: string; signed?: boolean; name?: string }) {
-  return <Field label={label}><input className={input} name={name} type="number" min={signed ? -100000000 : 1} max={100000000} required /></Field>;
-}
+const journalPaths = { submit: "submit", post: "post", reject: "reject", reverse: "reverse" } as const;
 
 function Journal({ data, action, readonly, admin }: { data: Workspace; action: FormAction; readonly: boolean; admin: boolean }) {
   const [reversalDate, setReversalDate] = useState(today);
@@ -318,67 +314,8 @@ function Journal({ data, action, readonly, admin }: { data: Workspace; action: F
       <div className="flex flex-wrap justify-between gap-2"><h2 className="text-lg font-semibold">Journal history</h2>
         <button type="button" className={button} onClick={() => exportLedger(data.entries)}>Export posted ledger CSV</button></div>
       {admin && <Field label="Reversal posting date"><input className={input} type="date" value={reversalDate} onChange={(e) => setReversalDate(e.target.value)} /></Field>}
-      {!data.entries.length && <p>No journal entries yet.</p>}
-      {data.entries.map((entry) => <details className="border-t py-2 text-sm" key={entry.id}>
-        <summary className="cursor-pointer">#{entry.number} · {entry.postingDate.slice(0, 10)} · {entry.description} · {entry.status}{entry.reversal.length ? " (reversed)" : ""}</summary>
-        {entry.lines.map((line) => <p key={line.id} className="mt-1">{line.accountCode} · Debit {money(line.debitCents)} · Credit {money(line.creditCents)}</p>)}
-        <div className="mt-2 flex flex-wrap gap-2">
-          {!readonly && entry.status === "draft" && <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/submit`, {})}>Submit</button>}
-          {admin && ["draft", "pending_approval"].includes(entry.status) && <>
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/post`, {})}>Approve and post</button>
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/reject`, {})}>Reject</button>
-          </>}
-          {admin && entry.status === "posted" && entry.source === "manual" && !entry.reversal.length &&
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/reverse`, { date: reversalDate })}>Post linked reversal</button>}
-        </div>
-      </details>)}
-    </section>
-  </>;
-}
-
-function Bank({ data, action, admin }: { data: BankData; action: FormAction; admin: boolean }) {
-  const [statement, setStatement] = useState<Statement>();
-  const [statementError, setStatementError] = useState("");
-  return <>
-    {admin && <section className={panel}>
-      <h2 className="text-lg font-semibold">Import a simulated bank transaction</h2>
-      <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
-        const values = formValues(event);
-        void action("reconciliation/import", { ...values, paymentRef: values.paymentRef || undefined, amountCents: Number(values.amountCents) });
-      }}>
-        <Field label="Bank reference"><input className={input} name="reference" required /></Field>
-        <Field label="Common payment reference"><input className={input} name="paymentRef" /></Field>
-        <Field label="Bank date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <Field label="Description"><input className={input} name="description" required /></Field>
-        <CentsField label="Amount (signed cents)" signed />
-        <Field label="Bank status"><select className={input} name="status"><option value="posted">Posted</option><option value="pending">Pending</option></select></Field>
-        <button className={primary}>Import simulated activity</button>
-      </form>
-    </section>}
-    <section className={panel}>
-      <h2 className="text-lg font-semibold">Bank reconciliation</h2>
-      {!data.items.length && <p>No imported bank activity yet.</p>}
-      {data.items.map((item) => <div key={item.id} className="space-y-2 border-t py-2 text-sm">
-        <p>{item.date.slice(0, 10)} · {item.description} · {money(item.amountCents)} · {item.confirmed ? "Confirmed match" : item.status === "pending" ? "Pending bank activity" : item.state}</p>
-        {admin && !item.confirmed && item.candidates.map((candidate) => <button className={button} type="button" key={candidate.id} onClick={() =>
-          void action("reconciliation/match", { itemId: item.id, paymentId: candidate.id })}>Confirm {candidate.reference}</button>)}
-      </div>)}
-      <form className="grid gap-2 border-t pt-4 sm:grid-cols-3" onSubmit={async (event) => {
-        const confirm = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "confirm";
-        const values = formValues(event);
-        const payload = { date: values.date, endingCents: Number(values.endingCents), confirm };
-        if (confirm) { await action("reconciliation/statement", payload); return; }
-        setStatementError("");
-        try { setStatement(await postJson<Statement>(`${base}/reconciliation/statement`, payload)); }
-        catch (error) { setStatementError(requestErrorMessage(error, "Could not preview statement.")); }
-      }}>
-        <Field label="Statement ending date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <CentsField label="Statement ending balance (cents)" name="endingCents" signed />
-        <div className="flex flex-wrap items-end gap-2"><button className={button} value="preview">Preview difference</button>{admin && <button className={primary} value="confirm">Complete reconciliation</button>}</div>
-      </form>
-      {statementError && <p role="alert" className="text-red-700">{statementError}</p>}
-      {statement && <p role="status">Ledger {money(statement.ledgerCents)} · timing items {money(statement.timingCents)} · adjusted {money(statement.adjustedLedgerCents)} · difference {money(statement.differenceCents)} · unmatched {statement.unmatchedBankItems}</p>}
-      {data.statements.map((item) => <p key={item.endingDate} className="text-sm">Reconciled statement {item.endingDate.slice(0, 10)} · {money(item.endingCents)}</p>)}
+      <JournalHistoryTable entries={data.entries} accounts={data.accounts} readonly={readonly} admin={admin}
+        onAction={(kind, id) => void action(`journal-entries/${id}/${journalPaths[kind]}`, kind === "reverse" ? { date: reversalDate } : {})} />
     </section>
   </>;
 }
