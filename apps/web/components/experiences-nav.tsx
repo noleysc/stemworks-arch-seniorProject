@@ -12,6 +12,7 @@ const operations = [
   { href: `${desk}/daysheet`, label: "Day sheet" },
   { href: `${desk}/providers`, label: "Therapists" },
   { href: `${desk}/clients`, label: "Clients" },
+  { href: `${desk}/gift-cards`, label: "Gift cards" },
   { href: `${desk}/guests`, label: "Guests" },
 ];
 const ownerLinks = [
