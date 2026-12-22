@@ -26,7 +26,7 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
   const [filter, setFilter] = useState<"upcoming" | "all" | "cancelled">("upcoming");
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
   const [payId, setPayId] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState<"manual" | "card">("manual");
+  const [payMethod, setPayMethod] = useState<"manual" | "card" | "gift">("manual");
 
   const services = useMemo(
     () => spaServicesByCategory().flatMap((group) => group.services.filter((s) => s.menuPriceCents != null)),
@@ -86,6 +86,8 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
             cvc: data.get("cvc"),
           },
         };
+      } else if (payMethod === "gift" && form) {
+        body = { kind: "balance", method: "gift", giftCode: new FormData(form).get("giftCode") };
       } else {
         body = { kind, method: "manual" };
       }
@@ -169,6 +171,9 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
                         appointment.amountPaidCents > 0
                           ? `collected ${formatTicketPrice(appointment.amountPaidCents)}`
                           : null,
+                        appointment.giftAppliedCents > 0
+                          ? `${formatTicketPrice(appointment.giftAppliedCents)} by gift`
+                          : null,
                         appointment.balanceDueCents > 0
                           ? `due ${formatTicketPrice(appointment.balanceDueCents)}`
                           : null,
@@ -248,6 +253,21 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
                     >
                       Cancel
                     </Button>
+                  </div>
+                ) : appointment.amountPaidCents > 0 ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => collect(appointment.id, "refund")}
+                    >
+                      Refund {formatTicketPrice(appointment.amountPaidCents)}
+                    </Button>
+                    <p className="text-sm text-slate-600">
+                      Card charges go back to the card and gift money goes back to the gift. Hand back cash yourself.
+                    </p>
                   </div>
                 ) : null}
 
@@ -358,8 +378,37 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
                       >
                         Card charge
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setPayMethod("gift")}
+                        className={`rounded-full px-3 py-1.5 text-sm ${
+                          payMethod === "gift"
+                            ? "bg-slate-950 text-[#eef2f6]"
+                            : "border border-slate-900/15 text-slate-700"
+                        }`}
+                      >
+                        Gift card / voucher
+                      </button>
                     </div>
-                    {payMethod === "card" ? (
+                    {payMethod === "gift" ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`gift-${appointment.id}`}>Gift code</Label>
+                        <Input
+                          id={`gift-${appointment.id}`}
+                          name="giftCode"
+                          required
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="GIFT-XXXX-XXXX-XXXX-XXXX"
+                          className="font-mono"
+                        />
+                        <p className="text-sm text-slate-600">
+                          Applies the gift to what is still owed
+                          {appointment.balanceDueCents > 0 ? ` (${formatTicketPrice(appointment.balanceDueCents)})` : ""}.
+                          Any gift card balance left over stays on the card.
+                        </p>
+                      </div>
+                    ) : payMethod === "card" ? (
                       <div className="grid gap-2 sm:grid-cols-2">
                         <Input name="cardholderName" required placeholder="Name on card" defaultValue={appointment.clientName} />
                         <Input name="cardNumber" required placeholder="4242 4242 4242 4242" inputMode="numeric" />
@@ -371,27 +420,31 @@ export function AppointmentBoard({ appointments }: { appointments: ServiceAppoin
                       <p className="text-sm text-slate-600">Records payment without charging a card.</p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={(event) =>
-                          collect(appointment.id, "deposit", event.currentTarget.form)
-                        }
-                      >
-                        {payMethod === "card" ? "Charge deposit" : "Record deposit"}
-                      </Button>
+                      {payMethod === "gift" ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={(event) =>
+                            collect(appointment.id, "deposit", event.currentTarget.form)
+                          }
+                        >
+                          {payMethod === "card" ? "Charge deposit" : "Record deposit"}
+                        </Button>
+                      )}
                       <Button type="submit" size="sm" disabled={busy}>
-                        {payMethod === "card" ? "Charge balance" : "Record balance / checkout"}
+                        {payMethod === "gift" ? "Apply gift" : payMethod === "card" ? "Charge balance" : "Record balance / checkout"}
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={(event) => collect(appointment.id, "full", event.currentTarget.form)}
-                      >
-                        {payMethod === "card" ? "Charge full" : "Record full payment"}
-                      </Button>
+                      {payMethod === "gift" ? null : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={(event) => collect(appointment.id, "full", event.currentTarget.form)}
+                        >
+                          {payMethod === "card" ? "Charge full" : "Record full payment"}
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"
