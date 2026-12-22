@@ -25,7 +25,7 @@ type Member = {
   manage_people: boolean;
   can_remove_app_owners: boolean;
   auth_removed_at: Date | null;
-  session_version: number;
+  session_version: bigint;
 };
 type Db = Prisma.TransactionClient;
 
@@ -117,8 +117,15 @@ async function memberById(db: Db, id: string) {
   return member ?? null;
 }
 
-export function accountSession(member: Member, authId: string): DemoSessionState {
+export function accountSession(
+  member: Pick<Member, "status" | "auth_id" | "role" | "venture" | "email" | "session_version">,
+  authId: string,
+): DemoSessionState {
   if (member.status !== "active" || member.auth_id !== authId) throw new AccountError("This account does not have access.", 403);
+  const sessionVersion = Number(member.session_version);
+  if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 1) {
+    throw new AccountError("Invalid account session version.", 500);
+  }
   return {
     signedIn: true,
     appOwner: member.role === "app_owner",
@@ -126,7 +133,7 @@ export function accountSession(member: Member, authId: string): DemoSessionState
     role: (member.role === "app_owner" ? "owner" : member.role) satisfies AppRole,
     staffEmail: member.email,
     staffId: authId,
-    sessionVersion: member.session_version,
+    sessionVersion,
   };
 }
 
