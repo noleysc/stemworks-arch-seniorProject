@@ -91,3 +91,20 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Printing a page that is showing a gift certificate prints only the certificate. */
+@media print {
+  body:has([data-gift-certificate]) * {
+    visibility: hidden;
+  }
+  body:has([data-gift-certificate]) [data-gift-certificate],
+  body:has([data-gift-certificate]) [data-gift-certificate] * {
+    visibility: visible;
+  }
+  body:has([data-gift-certificate]) [data-gift-certificate] {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+}
