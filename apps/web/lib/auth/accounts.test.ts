@@ -3,7 +3,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { retireFailedInvitation } from "@/lib/auth/accounts";
+import { accountSession, retireFailedInvitation } from "@/lib/auth/accounts";
+
+test("managed account sessions serialize Prisma bigint versions as safe numbers", () => {
+  const member = {
+    status: "active",
+    auth_id: "auth-id",
+    role: "manager",
+    venture: "luminary",
+    email: "staff@example.com",
+    session_version: BigInt(4),
+  } as const;
+
+  const session = accountSession(member, member.auth_id);
+  assert.equal(JSON.parse(JSON.stringify(session)).sessionVersion, 4);
+
+  for (const session_version of [BigInt(0), BigInt(Number.MAX_SAFE_INTEGER) + BigInt(1)]) {
+    assert.throws(() => accountSession({ ...member, session_version }, member.auth_id), /Invalid account session version/);
+  }
+});
 
 function recordingDb() {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
