@@ -16,6 +16,12 @@ export function eventStripeKey(desk: EventDesk) {
   return (desk === "jade" ? process.env.JADE_EVENTS_STRIPE_SECRET_KEY : process.env.STRIPE_SECRET_KEY)?.trim() ?? "";
 }
 
+export function eventStripePublishableKey(desk: EventDesk) {
+  return (desk === "jade"
+    ? process.env.NEXT_PUBLIC_JADE_EVENTS_STRIPE_PUBLISHABLE_KEY
+    : process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)?.trim() ?? "";
+}
+
 export function deskFromRequest(request: Request): EventDesk {
   const desk = new URL(request.url).searchParams.get("desk");
   if (desk === "jade") return "jade";
