@@ -158,8 +158,16 @@ test("path gates lock venture roles and open all desks for app ownership", () =>
   assert.equal(usesAppShell("/"), false);
   assert.equal(usesAppShell("/e/consent-test-night"), false);
   assert.equal(usesAppShell("/book"), false);
+  assert.equal(usesAppShell("/gift"), false);
+  assert.equal(usesAppShell("/thepamperedsoul/gift-cards"), true);
   assert.equal(usesAppShell("/dashboard"), true);
   assert.equal(isPublicPath("/"), true);
+  assert.equal(isPublicPath("/gift"), true);
+  assert.equal(isPublicPath("/thepamperedsoul/gift-cards"), false);
+  assert.equal(roleAllowsPath("customer", "/gift", "pampered_soul"), true);
+  assert.equal(roleAllowsPath("customer", "/gift", "luminary"), false);
+  assert.equal(roleAllowsPath("customer", "/thepamperedsoul/gift-cards", "pampered_soul"), false);
+  assert.equal(roleAllowsPath("employee", "/thepamperedsoul/gift-cards", "pampered_soul"), true);
   assert.equal(isPublicPath("/luminary"), false);
 
   assert.equal(roleAllowsPath("customer", "/portal", "pampered_soul"), true);

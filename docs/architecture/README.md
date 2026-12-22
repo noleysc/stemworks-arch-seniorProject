@@ -198,7 +198,7 @@ The kernel ships with all of the following. [security.md](security.md) is the im
 
 **Build first.** Kernel, row-level security, owner authentication, the `hotel` module for Luminary's three ventures, and the dashboard read model fed by flashes, deals, and sessions. Branch status rows exist for the native hotel branches. The rooms and outlet integration rows exist as `not_connected`. The property contract is [luminary.md](luminary.md).
 
-**Specified here, not built yet.** `product`, `atelier`, `event-production`, `hospitality` (Jade Haven), Connect adapters including the rooms and point-of-sale projectors, invites for anyone but the owner, the commission engine, wholesale depth beyond the order channel, `intelligence`, Haven operations and the client portal, a Luminary guest portal, membership billing, gift-card issuance, Stripe billing, tenant self-serve provisioning, the platform admin UI, a native mobile app. A property-management replacement is not on this list, because it is not a Stemworks module.
+**Specified here, not built yet.** `product`, `atelier`, `event-production`, `hospitality` (Jade Haven), Connect adapters including the rooms and point-of-sale projectors, invites for anyone but the owner, the commission engine, wholesale depth beyond the order channel, `intelligence`, Haven operations and the client portal, a Luminary guest portal, membership billing, gift-card issuance outside The Pampered Soul (the spa's gift cards and vouchers are built; see [pampered-soul.md](pampered-soul.md)), Stripe billing, tenant self-serve provisioning, the platform admin UI, a native mobile app. A property-management replacement is not on this list, because it is not a Stemworks module.
 
 **Decisions recorded from the spec, not invented here.**
 
