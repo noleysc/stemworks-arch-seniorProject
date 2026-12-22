@@ -193,6 +193,7 @@ test("a voucher pays for its own service once and for no other service", async (
   assert.equal((await giftBalance(code!)).state, "redeemed");
   await rejects(book(client, day, { giftCode: code, startsAtLabel: "2:00 PM" }), /already been used/);
   await rejects(buy(buyer, { kind: "voucher", serviceKey: "deep-tissue", amountCents: undefined }), /quoted price/);
+  await rejects(buy(buyer, { kind: "voucher", serviceKey: "throwback-thursday", amountCents: undefined }), /only offered on certain days/);
 });
 
 test("refunding an appointment returns gift money to the gift, exactly once", async (t) => {

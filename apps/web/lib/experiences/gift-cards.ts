@@ -27,7 +27,7 @@ import {
   type GiftSummary,
 } from "@/lib/experiences/gift-card-rules";
 import { cardPaymentSchema, chargeTicketPayment, refundPayment } from "@/lib/experiences/payments";
-import { requireSpaService } from "@/lib/experiences/spa-menu";
+import { giftableSpaServices, requireSpaService } from "@/lib/experiences/spa-menu";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 
 type Db = Prisma.TransactionClient;
@@ -95,6 +95,9 @@ function giftOffer(input: { kind: string; amountCents?: number; serviceKey?: str
     const service = requireSpaService(input.serviceKey);
     if (!service.menuPriceCents) {
       throw new PublicError("That service needs a quoted price, so it can’t be sold as a voucher. Choose a gift card instead.");
+    }
+    if (!giftableSpaServices().some((item) => item.key === service.key)) {
+      throw new PublicError("That special is only offered on certain days, so it can’t be sold as a voucher. Choose a gift card instead.");
     }
     return { kind: "voucher", valueCents: service.menuPriceCents, serviceKey: service.key, serviceTitle: service.title };
   }
