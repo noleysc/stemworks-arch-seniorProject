@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { DemoAccountingPayment, DemoInvoice, DemoJournalEntry, DemoJournalLine, DemoLedgerAccount } from "@/generated/demo-client";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import type { financialReport } from "@/lib/demo/financial-reports";
+import { describeEvent, type ReviewEvent } from "@/lib/demo/finance-events-view";
 import { documentEvent, paymentEvent } from "@/lib/demo/finance-forms";
 import { accountTypes, financeRoles } from "@/lib/demo/finance-input";
 import { button, Field, input, money, panel, postJson, primary, today } from "./demo-ui";
@@ -33,7 +34,7 @@ type Document = Serialized<DemoInvoice> & { outstandingCents: number; lines: { d
 type BankData = BankWorkspaceData;
 type Workspace = {
   overview: Overview; accounts: DemoLedgerAccount[]; entries: Entry[]; documents: Document[]; payments: Payment[];
-  events: { eventId: string; status: string; eventType: string; error: string | null }[];
+  events: ReviewEvent[];
   periods: { month: string; status: string }[]; bank: BankData;
   audit: { id: string; action: string; target: string; actor: string; createdAt: string }[];
 };
@@ -295,13 +296,32 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
     {admin && <section className={panel}>
       <h2 className="text-lg font-semibold">Review and retry financial events</h2>
       {!data.events.length && <p>No events awaiting review.</p>}
-      {data.events.map((event) => <div key={event.eventId} className="flex flex-wrap items-center gap-2 text-sm">
-        <span>{event.eventType} · {event.eventId} · {event.status}{event.error ? `: ${event.error}` : ""}</span>
-        <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId })}>{event.status === "failed" ? "Retry" : "Approve"}</button>
-        <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId, reject: true })}>Reject</button>
-      </div>)}
+      {data.events.map((event) => <ReviewEventRow key={event.eventId} event={event} action={action} />)}
     </section>}
   </>;
+}
+
+/** One event awaiting review, described from its stored payload; the buttons send the same review requests as before. */
+function ReviewEventRow({ event, action }: { event: ReviewEvent; action: FormAction }) {
+  const view = describeEvent(event);
+  const unavailable = <span className="text-stone-400">Not available</span>;
+  return <div className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <p className="font-semibold">{view.typeLabel}{view.detail && <span className="font-normal text-stone-600"> · {view.detail}</span>}</p>
+      <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${event.status === "failed" ? "border-red-200 bg-red-50 text-red-700" : "border-amber-200 bg-amber-50 text-amber-800"}`}>{view.statusLabel}</span>
+    </div>
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-4 gap-y-1">
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Reference</dt><dd className="break-words font-medium">{view.reference ?? unavailable}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Amount</dt><dd className="whitespace-nowrap font-medium">{view.amountCents === null ? unavailable : money(view.amountCents)}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Date</dt><dd className="whitespace-nowrap">{view.date ?? unavailable}</dd></div>
+    </dl>
+    {view.error && <p className="text-xs text-red-700">{view.error}</p>}
+    <p className="break-all text-xs text-stone-500">Event ID {view.eventId}</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId })}>{event.status === "failed" ? "Retry" : "Approve"}</button>
+      <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId, reject: true })}>Reject</button>
+    </div>
+  </div>;
 }
 
 const journalPaths = { submit: "submit", post: "post", reject: "reject", reverse: "reverse" } as const;
