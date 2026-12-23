@@ -21,6 +21,8 @@ type GuestInviteViewProps = {
   appearance: SpaAppearance;
   /** Owner draft preview disables checkout and shows a banner. */
   preview?: boolean;
+  contact?: import("@/lib/customer").CustomerContact;
+  simulate?: boolean;
   referralSource?: string;
   unlockCode?: string;
   showUnlock?: boolean;
@@ -29,7 +31,7 @@ type GuestInviteViewProps = {
 
 /** Shared Partiful-style guest invite surface used by `/e/{slug}` and owner preview. */
 export function GuestInviteView({
-  event, wall, appearance, preview = false, referralSource, unlockCode, showUnlock, invalidUnlock,
+  event, wall, appearance, preview = false, referralSource, unlockCode, showUnlock, invalidUnlock, contact, simulate,
 }: GuestInviteViewProps) {
   const stripeSecretConfigured = Boolean(eventStripeKey(event.desk));
   const stripePublishableKey = eventStripePublishableKey(event.desk);
@@ -248,7 +250,8 @@ export function GuestInviteView({
           ) : null}
           {checkoutEnabled && event.tiers.some((tier) => tier.isActive) ? (
           <RsvpForm
-            paymentMode={paymentMode}
+            contact={contact}
+            paymentMode={simulate ? "preview" : paymentMode}
             stripePublishableKey={stripePublishableKey}
             unlockCode={unlockCode}
             referralSource={referralSource}

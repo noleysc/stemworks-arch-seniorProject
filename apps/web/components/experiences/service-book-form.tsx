@@ -29,12 +29,16 @@ const LOOP_ROTATE_MS = 7000;
 const LOOP_RESET_MS = 12000;
 
 export function ServiceBookForm({
+  contact,
+  simulate,
   loop = false,
   minDate: minDateProp,
   showIcons = true,
   showDetails = false,
 }: {
   loop?: boolean;
+  contact?: import("@/lib/customer").CustomerContact;
+  simulate?: boolean;
   /** Earliest bookable day (business-local YYYY-MM-DD). */
   minDate?: string;
   showIcons?: boolean;
@@ -49,6 +53,7 @@ export function ServiceBookForm({
   );
   const [serviceKey, setServiceKey] = useState(bookable[0]?.key ?? "");
   const [pending, setPending] = useState(false);
+  const [simulated, setSimulated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pauseRotate, setPauseRotate] = useState(false);
   const [resetIn, setResetIn] = useState<number | null>(null);
@@ -135,6 +140,10 @@ export function ServiceBookForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (simulate) {
+      setSimulated(true);
+      return;
+    }
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     setPending(true);
@@ -210,6 +219,9 @@ export function ServiceBookForm({
     }
   }
 
+  if (simulated) return <div role="status" className="rounded-2xl bg-white p-6 text-slate-950">
+    Preview complete. No appointment was booked and no payment was taken.
+  </div>;
   if (receipt) {
     return (
       <div className="rounded-[1.75rem] border border-slate-900/15 bg-white p-6 text-slate-950 shadow-sm">
@@ -329,13 +341,13 @@ export function ServiceBookForm({
           </select>
         </Field>
         <Field label="Your name" htmlFor="clientName">
-          <Input id="clientName" name="clientName" required className="bg-white text-slate-950" />
+          <Input id="clientName" name="clientName" defaultValue={contact?.fullName} required className="bg-white text-slate-950" />
         </Field>
         <Field label="Phone" htmlFor="clientPhone">
-          <Input id="clientPhone" name="clientPhone" required className="bg-white text-slate-950" />
+          <Input id="clientPhone" name="clientPhone" defaultValue={contact?.phone} required className="bg-white text-slate-950" />
         </Field>
         <Field label="Email" htmlFor="clientEmail">
-          <Input id="clientEmail" name="clientEmail" type="email" required className="bg-white text-slate-950 sm:col-span-2" />
+          <Input id="clientEmail" name="clientEmail" type="email" defaultValue={contact?.email} required className="bg-white text-slate-950 sm:col-span-2" />
         </Field>
         <div className="sm:col-span-2">
           <Field label="Notes (optional)" htmlFor="notes">
@@ -349,7 +361,7 @@ export function ServiceBookForm({
         </div>
       </section>
 
-      {selected && priceCents > 0 ? (
+      {!simulate && selected && priceCents > 0 ? (
         <section className="space-y-3 rounded-[1.5rem] border border-slate-900/10 bg-slate-50 p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-xl text-slate-950">Gift card or voucher</h2>
@@ -415,7 +427,7 @@ export function ServiceBookForm({
         </section>
       ) : null}
 
-      {selected && cardDueCents > 0 ? (
+      {!simulate && selected && cardDueCents > 0 ? (
         <section className="space-y-3 rounded-[1.5rem] border border-slate-900/10 bg-slate-50 p-5">
           <div>
             <h2 className="font-display text-xl text-slate-950">{giftCents > 0 ? "Pay the rest" : "Pay now"}</h2>
@@ -451,7 +463,7 @@ export function ServiceBookForm({
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending || !selected}>
-          {pending
+          {simulate ? "Simulate booking" : pending
             ? cardDueCents > 0
               ? "Charging card…"
               : "Booking…"

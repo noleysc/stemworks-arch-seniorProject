@@ -4,7 +4,10 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { SetAllCookies } from "@supabase/ssr";
 
-import { accountSession, importExistingMember, memberByEmail, setupCookieName, setupMaxAge, setupProof } from "@/lib/auth/accounts";
+import { accountSession, enrollCustomer, importExistingMember, memberByEmail, setupCookieName, setupMaxAge, setupProof } from "@/lib/auth/accounts";
+import { z } from "zod";
+import { customerContact } from "@/lib/customer";
+import { prisma } from "@/lib/db";
 import { accountError, requireSameOrigin } from "@/lib/auth/account-response";
 import { getAppOwnerDefinition, getRole, homeForRole, isAppRole, listRoles, type AppRole } from "@/lib/auth/roles";
 import {
@@ -15,6 +18,7 @@ import {
 } from "@/lib/auth/staff-memberships";
 import {
   ROLE_COOKIE,
+  PREVIEW_COOKIE,
   SESSION_COOKIE,
   homeForSession,
   readSessionFromRequest,
@@ -31,6 +35,7 @@ import { getSupabaseServiceRoleKey, isSupabaseConfigured } from "@/lib/supabase/
 export const dynamic = "force-dynamic";
 
 function writeSession(response: NextResponse, state: DemoSessionState) {
+  response.cookies.delete(PREVIEW_COOKIE);
   const session = sessionCookieOptions(state);
   response.cookies.set(session.name, session.value, {
     httpOnly: session.httpOnly,
@@ -53,6 +58,7 @@ function writeSession(response: NextResponse, state: DemoSessionState) {
 }
 
 async function clearSession(response: NextResponse) {
+  response.cookies.delete(PREVIEW_COOKIE);
   response.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
   response.cookies.set(ROLE_COOKIE, "", { path: "/", maxAge: 0 });
   response.cookies.set(setupCookieName, "", { path: "/", maxAge: 0 });
@@ -70,7 +76,7 @@ function sessionPayload(state: DemoSessionState) {
   return {
     signedIn: state.signedIn,
     appOwner: state.appOwner,
-    locked: state.signedIn && !state.appOwner,
+    locked: state.signedIn && !state.appOwner && state.role !== "customer",
     activeVenture: state.activeVenture,
     role: state.role,
     homeHref: homeForSession(state),
@@ -87,6 +93,7 @@ export async function GET(request: Request) {
     staffAuthRequired: staffAuthRequired(),
     demoLoginAllowed: demoLoginAllowed(),
     supabaseConfigured: isSupabaseConfigured() && Boolean(staffSessionSecret()),
+    customerSignup: isSupabaseConfigured() && Boolean(getSupabaseServiceRoleKey()),
     ventures: listVentures(),
     roles: listRoles(state.activeVenture).map((item) => ({
       key: item.key,
@@ -131,6 +138,30 @@ export async function POST(request: Request) {
     return response;
   }
 
+  if (action === "signup_customer") {
+    try {
+      const input = customerContact.extend({
+        email: z.string().trim().email().toLowerCase(), password: z.string().min(10).max(128),
+      }).parse(body);
+      const auth = messagingAuth(() => {});
+      if (!auth || !getSupabaseServiceRoleKey()) {
+        return NextResponse.json({ error: "Customer sign-up is unavailable." }, { status: 503 });
+      }
+      if (!membershipForEmail(input.email) && !await memberByEmail(input.email)) {
+        const { error } = await auth.auth.signUp({
+          email: input.email, password: input.password,
+          options: { data: { stemworks_customer: true, fullName: input.fullName, phone: input.phone } },
+        });
+        if (error && error.code !== "user_already_exists") {
+          return NextResponse.json({ error: "Couldn’t create an account. Check your password or try again later." }, { status: 400 });
+        }
+      }
+      return NextResponse.json({ checkEmail: true });
+    } catch (error) {
+      return accountError(error);
+    }
+  }
+
   if (action === "login_staff") {
     if (!isSupabaseConfigured() || !staffSessionSecret()) {
       return NextResponse.json({ error: "Staff sign-in is not configured yet." }, { status: 503 });
@@ -146,7 +177,7 @@ export async function POST(request: Request) {
       let member = managed ? await memberByEmail(email) : null;
       const startedPending = member?.status === "pending";
       const membership = membershipForEmail(email);
-      if (!member && !membership) return denied();
+      if (!managed && !membership) return denied();
       if (member?.status === "revoked" || member?.status === "provisioning") return denied();
       let freshCookies: Parameters<SetAllCookies>[0] = [];
       const supabase = messagingAuth((values) => { freshCookies = values; });
@@ -160,7 +191,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Confirm your email before signing in." }, { status: 403 });
       }
       if (managed) {
-        member = (await memberByEmail(email)) ?? await importExistingMember(email);
+        if (!member && !membership) {
+          if (data.user.user_metadata?.stemworks_customer !== true) return denied();
+          member = await enrollCustomer(email, data.user.id);
+        } else {
+          member = (await memberByEmail(email)) ?? await importExistingMember(email);
+        }
         if (!member || member.auth_id !== data.user.id) return denied();
         if (member.status === "pending") {
           await supabase.auth.signOut({ scope: "local" });
@@ -172,6 +208,12 @@ export async function POST(request: Request) {
           return response;
         }
         if (member.status !== "active" || startedPending) return denied();
+        if (member.role === "customer") {
+          const contact = customerContact.safeParse(data.user.user_metadata);
+          if (contact.success) await prisma.customerProfile.upsert({
+            where: { authId: data.user.id }, update: {}, create: { authId: data.user.id, ...contact.data },
+          });
+        }
       }
       const next = member ? accountSession(member, data.user.id) :
         membership ? { ...sessionFromMembership(membership), staffEmail: email } : null;

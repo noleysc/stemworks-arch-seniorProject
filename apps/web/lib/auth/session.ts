@@ -13,6 +13,7 @@ import {
   getAppOwnerDefinition,
   getRole,
   isAppRole,
+  previewRoles,
   type AppRole,
   type RoleDefinition,
 } from "@/lib/auth/roles";
@@ -22,6 +23,7 @@ import { managedAccountAccess } from "@/lib/auth/account-access";
 
 export { ROLE_COOKIE, SESSION_COOKIE };
 export const MESSAGING_AUTH_COOKIE = "stemworks-messaging-auth";
+export const PREVIEW_COOKIE = "stemworks_preview";
 
 /**
  * Demo auth state.
@@ -37,6 +39,7 @@ export type DemoSessionState = {
   staffEmail?: string;
   staffId?: string;
   sessionVersion?: number;
+  preview?: boolean;
 };
 
 export type DemoSession = DemoSessionState & {
@@ -149,11 +152,14 @@ export function parseSessionCookie(raw: string | undefined): DemoSessionState {
 
 export function readSessionFromCookieStore(store: {
   get: (name: string) => { value: string } | undefined;
-}): DemoSessionState {
-  const sessionRaw = store.get(SESSION_COOKIE)?.value;
-  if (sessionRaw) return parseSessionCookie(sessionRaw);
-  const legacy = store.get(ROLE_COOKIE)?.value;
-  return parseSessionCookie(legacy);
+}, original = false): DemoSessionState {
+  const state = parseSessionCookie(store.get(SESSION_COOKIE)?.value || store.get(ROLE_COOKIE)?.value);
+  const preview = store.get(PREVIEW_COOKIE)?.value;
+  if (original || !preview || !state.signedIn) return state;
+  const [role, venture] = preview.split(":");
+  if (!isAppRole(role) || !previewRoles(state.role, state.appOwner).includes(role)) return state;
+  const activeVenture = state.appOwner && isVentureKey(venture) ? venture : state.activeVenture;
+  return { ...state, activeVenture, role, appOwner: false, preview: true };
 }
 
 export function readSessionFromRequest(request: Request): DemoSessionState {
@@ -178,9 +184,18 @@ export function getDemoSession(): DemoSession {
     : getRole(state.role, state.activeVenture);
   return {
     ...state,
-    locked: state.signedIn && !state.appOwner,
+    locked: state.signedIn && !state.appOwner && state.role !== "customer",
     definition,
   };
+}
+
+/** Seed helpers are also called by scripts without a Next request. */
+export function isPreviewRequest() {
+  try {
+    return cookies().has(PREVIEW_COOKIE);
+  } catch {
+    return false;
+  }
 }
 
 export function sessionCookieOptions(state: DemoSessionState) {

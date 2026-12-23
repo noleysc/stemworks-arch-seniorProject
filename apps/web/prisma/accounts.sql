@@ -5,6 +5,20 @@ SELECT pg_advisory_xact_lock(62410025);
 CREATE SCHEMA IF NOT EXISTS stemworks_accounts;
 REVOKE ALL ON SCHEMA stemworks_accounts FROM PUBLIC, anon, authenticated;
 
+-- Portal data is served only through the server's authenticated Prisma queries.
+-- Standalone account fixtures may not have the main app schema installed.
+DO $$
+DECLARE
+  relation_name text;
+BEGIN
+  FOREACH relation_name IN ARRAY ARRAY['CustomerProfile', 'Order', 'EventRegistration'] LOOP
+    IF to_regclass(format('public.%I', relation_name)) IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated', relation_name);
+    END IF;
+  END LOOP;
+END;
+$$;
+
 CREATE TABLE IF NOT EXISTS stemworks_accounts.members (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   auth_id uuid UNIQUE,

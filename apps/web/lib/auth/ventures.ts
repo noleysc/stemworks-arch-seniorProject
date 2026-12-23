@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
-/** Demo ventures — one identity scope each. Roles never cross tenants. */
+/** Staff scopes and customer directory entries. */
 
 export const VENTURE_KEYS = ["luminary", "diaz_ventures", "pampered_soul"] as const;
 

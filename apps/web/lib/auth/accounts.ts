@@ -112,6 +112,21 @@ export async function memberByEmail(email: string, db: Db = prisma) {
   return member ?? null;
 }
 
+/** Called only after Supabase verifies the password and confirms the address.
+ * The legacy venture column is required but conveys no customer permissions. */
+export async function enrollCustomer(email: string, authId: string) {
+  await prisma.$executeRaw`
+    INSERT INTO stemworks_accounts.members (auth_id, email, role, venture, status)
+    SELECT u.id, ${email}, 'customer', 'pampered_soul', 'active'
+    FROM auth.users u
+    WHERE u.id = ${authId}::uuid AND lower(btrim(u.email)) = ${email}
+      AND u.email_confirmed_at IS NOT NULL AND u.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM stemworks_accounts.members WHERE email = ${email})
+    ON CONFLICT DO NOTHING`;
+  const member = await memberByEmail(email);
+  return member?.role === "customer" ? member : null;
+}
+
 async function memberById(db: Db, id: string) {
   const [member] = await db.$queryRaw<Member[]>`SELECT * FROM stemworks_accounts.members WHERE id = ${id}::uuid`;
   return member ?? null;
@@ -213,7 +228,7 @@ export async function listPeople(session: DemoSessionState) {
   const actor = await actorFor(prisma, session);
   const members = await prisma.$queryRaw<Member[]>`SELECT id, email, role, venture, status, invited_by,
     manage_people, can_remove_app_owners, auth_removed_at FROM stemworks_accounts.members
-    WHERE (${actor.role} = 'app_owner' OR (venture = ${actor.venture} AND role != 'app_owner'))
+    WHERE role != 'customer' AND (${actor.role} = 'app_owner' OR (venture = ${actor.venture} AND role != 'app_owner'))
       AND (${actor.role} != 'manager' OR role IN ('employee', 'vendor'))
     ORDER BY email`;
   return {

@@ -1,6 +1,9 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { notFound } from "next/navigation";
+import Link from "next/link";
+import { getDemoSession } from "@/lib/auth/session";
+import { customerDetails, simulateCheckout } from "@/lib/customer";
 import type { Metadata } from "next";
 
 import { GuestInviteView } from "@/components/experiences/guest-invite-view";
@@ -35,8 +38,15 @@ export default async function PublicEventPage({ params, searchParams }: {
   }) : [];
   const hasHidden = event.tiers.some((tier) => tier.hidden && tier.isActive);
   const visible = { ...event, tiers: event.tiers.filter((tier) => !tier.hidden || unlocked.some(({ id }) => id === tier.id)) };
-  await recordEventView(event.id, source).catch(() => console.warn("Could not record an event page view."));
+  const session = getDemoSession();
+  const contact = await customerDetails(session);
+  const simulate = simulateCheckout(session);
+  if (!simulate) await recordEventView(event.id, source).catch(() => console.warn("Could not record an event page view."));
 
-  return <GuestInviteView event={visible} wall={wall} appearance={appearance} referralSource={source}
-    unlockCode={unlocked.length ? code : ""} showUnlock={hasHidden} invalidUnlock={Boolean(searchParams?.unlock && !unlocked.length)} />;
+  return <>
+    {contact && <Link className="block bg-white px-6 py-3 text-sm underline" href="/portal">Back to businesses</Link>}
+    <GuestInviteView event={visible} wall={wall} appearance={appearance} referralSource={source}
+      contact={contact} simulate={simulate}
+      unlockCode={unlocked.length ? code : ""} showUnlock={hasHidden} invalidUnlock={Boolean(searchParams?.unlock && !unlocked.length)} />
+  </>;
 }

@@ -85,9 +85,30 @@ export async function createOrder(input: z.infer<typeof orderInputSchema>) {
 export async function updateOrderStatus(id: string, status: string) {
   if (!statusKeys.includes(status)) throw new Error("Unknown status.");
   const venture = await ensureJadeFlowers();
-  const existing = await prisma.order.findFirst({ where: { id, ventureId: venture.id } });
-  if (!existing) throw new Error("That order is not on Jade Flowers.");
-  return prisma.order.update({ where: { id }, data: { status } });
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`;
+    const existing = await tx.order.findFirst({ where: { id, ventureId: venture.id }, include: { lineItems: true } });
+    if (!existing) throw new Error("That order is not on Jade Flowers.");
+    if (existing.customerAuthId && existing.status !== status) {
+      const final = ["cancelled", "refunded", "delivered"];
+      if (status === "shipped" || (final.includes(existing.status) &&
+          !(existing.status === "delivered" && status === "refunded"))) {
+        throw new Error("Pickup orders cannot be shipped or reopened.");
+      }
+      if (!final.includes(existing.status) && final.includes(status)) {
+        for (const line of existing.lineItems) {
+          const changed = await tx.sku.updateMany({
+            where: { id: line.skuId, unitsAllocated: { gte: line.quantity },
+              ...(status === "delivered" && { unitsOnHand: { gte: line.quantity } }) },
+            data: { unitsAllocated: { decrement: line.quantity },
+              ...(status === "delivered" && { unitsOnHand: { decrement: line.quantity } }) },
+          });
+          if (!changed.count) throw new Error("Check reserved stock before completing this pickup.");
+        }
+      }
+    }
+    return tx.order.update({ where: { id }, data: { status } });
+  });
 }
 
 export async function productTotals() {

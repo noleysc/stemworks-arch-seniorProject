@@ -26,7 +26,7 @@ export const rsvpInputSchema = registrationDetailsSchema.safeExtend({
   expectedTotalCents: z.number().int().nonnegative().optional(),
 });
 
-export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>) {
+export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSchema>, customerAuthId?: string) {
   const input = rsvpInputSchema.parse(raw);
   const prepared = await prisma.$transaction(async (tx) => {
     // Reserve capacity and persist a recoverable payment request before contacting Stripe.
@@ -48,7 +48,7 @@ export async function submitRsvp(slug: string, raw: z.input<typeof rsvpInputSche
     const config = emailConfig(desk);
     const purchase = await purchaseTickets(tx, event, input, desk, {
       queueTicketEmail: supportsTicketEmail(config?.provider), smsEnabled: Boolean(config && smsConfig(desk)),
-    });
+    }, customerAuthId);
     return { desk, config, eventTitle: event.title, ...purchase };
   }, { timeout: 30_000 });
 
@@ -123,6 +123,7 @@ async function purchaseTickets(
   input: z.infer<typeof rsvpInputSchema>,
   desk: EventDesk,
   messaging: { queueTicketEmail: boolean; smsEnabled: boolean },
+  customerAuthId?: string,
 ) {
   if (!["open", "full"].includes(event.status)) throw new PublicError("Tickets are sold out or closed for this event.", 409);
   const answers = readRegistrationQuestions(event.registrationQuestions).flatMap(({ id, label, required, options }) => {
@@ -227,6 +228,7 @@ async function purchaseTickets(
 
   const manageToken = randomBytes(24).toString("base64url");
   const data = {
+    customerAuthId: resuming ? existing.customerAuthId : customerAuthId ?? null,
     status: status === "confirmed" ? "payment_processing" : status,
     partySize: order.quantity,
     ticketQuantity: order.quantity,

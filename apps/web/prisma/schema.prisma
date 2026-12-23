@@ -286,7 +286,15 @@ model Customer {
   @@index([ventureId, name])
 }
 
+model CustomerProfile {
+  authId   String @id
+  fullName String
+  phone    String
+}
+
 model Order {
+  customerAuthId String?
+  @@index([customerAuthId])
   id             String   @id @default(cuid())
   ventureId      String
   venture        Venture  @relation(fields: [ventureId], references: [id])
@@ -565,6 +573,8 @@ model EventVendor {
 }
 
 model EventRegistration {
+  customerAuthId String?
+  @@index([customerAuthId])
   id               String          @id @default(cuid())
   eventId          String
   event            ExperienceEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
