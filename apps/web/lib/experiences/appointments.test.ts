@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { businessToday } from "@/lib/dates";
 import { prisma } from "@/lib/db";
 import {
   bookServiceAppointment,
@@ -15,6 +16,14 @@ import {
   spaAppointmentReport,
   updateAppointment,
 } from "@/lib/experiences/appointments";
+
+// Bookings must not be in the past, so use a week that starts 8 to 14 days from today.
+const nextWeek = new Date(`${businessToday()}T00:00:00Z`);
+nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+do nextWeek.setUTCDate(nextWeek.getUTCDate() + 1);
+while (nextWeek.getUTCDay() !== 1);
+const [monday, tuesday, wednesday, thursday, friday, sunday] = [0, 1, 2, 3, 4, 6].map((offset) =>
+  new Date(nextWeek.getTime() + offset * 86_400_000).toISOString().slice(0, 10));
 
 async function cleanupEmail(email: string) {
   await prisma.serviceAppointment.deleteMany({ where: { clientEmail: email } });
@@ -29,7 +38,7 @@ test("clients can book an individual spa service", async () => {
 
   const appointment = await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-22",
+    appointmentOn: tuesday,
     startsAtLabel: "2:00 PM",
     clientName: "Casey Client",
     clientEmail: email,
@@ -44,7 +53,7 @@ test("clients can book an individual spa service", async () => {
   assert.equal(appointment.paymentStatus, "unpaid");
   assert.match(appointment.confirmationCode ?? "", /^SA-\d{4}-/);
 
-  const listed = await listAppointments({ from: "2026-12-22", to: "2026-12-22" });
+  const listed = await listAppointments({ from: tuesday, to: tuesday });
   assert.ok(listed.some((row) => row.id === appointment.id));
 
   await cleanupEmail(email);
@@ -56,7 +65,7 @@ test("paid public booking charges the card and marks the appointment paid", asyn
 
   const appointment = await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-28",
+    appointmentOn: monday,
     startsAtLabel: "4:00 PM",
     clientName: "Casey Pay",
     clientEmail: email,
@@ -85,7 +94,7 @@ test("staff can reschedule, collect payment, complete, and cancel spa appointmen
 
   const booked = await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-23",
+    appointmentOn: wednesday,
     startsAtLabel: "10:00 AM",
     clientName: "Lifecycle Client",
     clientEmail: email,
@@ -96,10 +105,10 @@ test("staff can reschedule, collect payment, complete, and cancel spa appointmen
   });
 
   const moved = await rescheduleAppointment(booked.id, {
-    appointmentOn: "2026-12-24",
+    appointmentOn: thursday,
     startsAtLabel: "11:00 AM",
   });
-  assert.equal(moved.appointmentOn, "2026-12-24");
+  assert.equal(moved.appointmentOn, thursday);
   assert.equal(moved.startsAtLabel, "11:00 AM");
 
   const paid = await collectAppointmentPayment(booked.id, {
@@ -124,7 +133,7 @@ test("staff can reschedule, collect payment, complete, and cancel spa appointmen
   const clients = await listSpaClients("lifecycle");
   assert.ok(clients.some((client) => client.email === email));
 
-  const report = await spaAppointmentReport({ from: "2026-12-23", to: "2026-12-25" });
+  const report = await spaAppointmentReport({ from: wednesday, to: friday });
   assert.ok(report.totalAppointments >= 1);
 
   await cleanupEmail(email);
@@ -140,7 +149,7 @@ test("booking rejects overlapping appointments for the same therapist", async ()
 
   await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-28",
+    appointmentOn: monday,
     startsAtLabel: "1:00 PM",
     clientName: "First Client",
     clientEmail: emailA,
@@ -153,7 +162,7 @@ test("booking rejects overlapping appointments for the same therapist", async ()
     () =>
       bookServiceAppointment({
         serviceKey: "mini-20",
-        appointmentOn: "2026-12-28",
+        appointmentOn: monday,
         startsAtLabel: "1:00 PM",
         clientName: "Second Client",
         clientEmail: emailB,
@@ -167,7 +176,7 @@ test("booking rejects overlapping appointments for the same therapist", async ()
   // Different therapist can take the same clock time.
   const other = await bookServiceAppointment({
     serviceKey: "mini-20",
-    appointmentOn: "2026-12-28",
+    appointmentOn: monday,
     startsAtLabel: "1:00 PM",
     clientName: "Third Client",
     clientEmail: emailC,
@@ -186,12 +195,11 @@ test("Throwback Thursday cannot be booked on a non-Thursday", async () => {
   const email = "thursday-rule@example.com";
   await cleanupEmail(email);
 
-  // 2026-12-22 is a Tuesday
   await assert.rejects(
     () =>
       bookServiceAppointment({
         serviceKey: "throwback-thursday",
-        appointmentOn: "2026-12-22",
+        appointmentOn: tuesday,
         startsAtLabel: "10:00 AM",
         clientName: "Thursday Client",
         clientEmail: email,
@@ -201,10 +209,9 @@ test("Throwback Thursday cannot be booked on a non-Thursday", async () => {
     /thursday/i,
   );
 
-  // 2026-12-24 is a Thursday
   const ok = await bookServiceAppointment({
     serviceKey: "throwback-thursday",
-    appointmentOn: "2026-12-24",
+    appointmentOn: thursday,
     startsAtLabel: "10:00 AM",
     clientName: "Thursday Client",
     clientEmail: email,
@@ -221,7 +228,7 @@ test("confirmation code lookup and day sheet group appointments", async () => {
 
   const booked = await bookServiceAppointment({
     serviceKey: "swedish-50",
-    appointmentOn: "2026-12-29",
+    appointmentOn: tuesday,
     startsAtLabel: "9:00 AM",
     clientName: "Day Sheet Client",
     clientEmail: email,
@@ -234,7 +241,7 @@ test("confirmation code lookup and day sheet group appointments", async () => {
   const found = await getAppointmentByConfirmationCode(booked.confirmationCode ?? "");
   assert.equal(found.id, booked.id);
 
-  const sheet = await daySheet("2026-12-29");
+  const sheet = await daySheet(tuesday);
   assert.ok(sheet.count >= 1);
   assert.ok(sheet.therapists.some((group) => group.therapistLabel === "Tabatha"));
 
@@ -247,14 +254,14 @@ test("MassageBook CSV import creates spa appointments", async () => {
 
   const csv = [
     "client_name,email,phone,service_key,date,time,price,status,notes,preferences,therapist",
-    "Import Client,import-client@example.com,239-555-0600,swedish-50,2026-12-27,3:00 PM,90.00,booked,Neck,Soft,Tabatha",
+    `Import Client,import-client@example.com,239-555-0600,swedish-50,${sunday},3:00 PM,90.00,booked,Neck,Soft,Tabatha`,
   ].join("\n");
 
   const result = await importMassageBookCsv(csv);
   assert.equal(result.created, 1);
   assert.equal(result.skipped, 0);
 
-  const listed = await listAppointments({ from: "2026-12-27", to: "2026-12-27" });
+  const listed = await listAppointments({ from: sunday, to: sunday });
   assert.ok(listed.some((row) => row.clientEmail === email && row.therapistLabel === "Tabatha"));
 
   await cleanupEmail(email);
