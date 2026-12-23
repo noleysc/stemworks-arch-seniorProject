@@ -37,6 +37,7 @@ function ticketLimit(tier: Tier) {
 }
 
 export function RsvpForm({
+  contact,
   slug,
   vendors,
   disclosureText,
@@ -59,8 +60,10 @@ export function RsvpForm({
   eventRemaining?: number;
   smsRemindersEnabled?: boolean;
   stripePublishableKey?: string;
-  paymentMode?: "stripe" | "demo" | "unavailable";
+  paymentMode?: "stripe" | "demo" | "unavailable" | "preview";
+  contact?: import("@/lib/customer").CustomerContact;
 }) {
+  const [simulated, setSimulated] = useState(false);
   const router = useRouter();
   const fieldId = useId();
   const [ready, setReady] = useState(false);
@@ -222,6 +225,10 @@ export function RsvpForm({
       setStep("details");
       return;
     }
+    if (paymentMode === "preview") {
+      setSimulated(true);
+      return;
+    }
     setPending(true);
     try {
       if (!paymentRequestIdRef.current) paymentRequestIdRef.current = crypto.randomUUID();
@@ -286,6 +293,11 @@ export function RsvpForm({
     }
   }
 
+  if (simulated) return <div role="status" className="rounded-2xl bg-white p-6 text-slate-900">
+    <h2 className="text-xl font-medium">Preview registration complete</h2>
+    <p>{orderLabel} · {formatTicketPrice(totalCents)}</p>
+    <p>No tickets were reserved, messages sent, or payments taken.</p>
+  </div>;
   if (receipt) {
     if (receipt.status !== "confirmed") return (
       <div className="rounded-3xl bg-white p-6 text-slate-950">
@@ -368,7 +380,7 @@ export function RsvpForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Your name" name="fullName" required />
+        <Field label="Your name" name="fullName" defaultValue={contact?.fullName} required />
         <div className="text-sm">
           <label htmlFor={`${fieldId}-quantity`} className="mb-1 block text-slate-600">Tickets</label>
           <select
@@ -384,8 +396,8 @@ export function RsvpForm({
             ))}
           </select>
         </div>
-        <Field label="Email" name="email" type="email" required autoComplete="email" />
-        <Field label="Phone" name="phone" type="tel" required autoComplete="tel" placeholder="239-555-0100" />
+        <Field label="Email" name="email" type="email" defaultValue={contact?.email} required autoComplete="email" />
+        <Field label="Phone" name="phone" type="tel" defaultValue={contact?.phone} required autoComplete="tel" placeholder="239-555-0100" />
       </div>
 
       {available.filter((tier) => tier.key !== tierKey).length ? (
@@ -469,9 +481,9 @@ export function RsvpForm({
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
           <p className="text-sm text-slate-600">
-            {paymentCheckoutHint(waitsForApproval, paymentMode, stripePublishableKey)}
+            {paymentMode === "preview" ? "Simulated payment. No card required." : paymentCheckoutHint(waitsForApproval, paymentMode, stripePublishableKey)}
           </p>
-          {paymentMode === "stripe" ? (
+          {paymentMode === "preview" ? null : paymentMode === "stripe" ? (
             <div>
               <span className="mb-1 block text-sm text-slate-600">Card details</span>
               <div id={`${fieldId}-stripe-card`} className="min-h-10 rounded-2xl border border-slate-300 bg-white px-3 py-3" />
@@ -516,6 +528,7 @@ export function RsvpForm({
       >
         {pending
           ? "Submitting…"
+          : paymentMode === "preview" && (step === "payment" || !totalCents) ? "Simulate registration"
           : totalCents === 0
             ? waitsForApproval ? requestLabel : "Get free tickets"
             : step === "details" ? "Next: Payment"

@@ -45,9 +45,11 @@ test("unexpected query failures produce a safe response and server-only diagnost
     const response = await listEvents(new Request("http://localhost/events", { headers: { cookie: owner } }));
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), { publicError: true, error: "We couldn’t load your events. Please try again." });
-    assert.equal(log.mock.calls.length, 1);
-    assert.equal((log.mock.calls[0].arguments[1] as { code: string }).code, "P9999");
-    assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /GuestProfile|secret/);
+    // Node can write its own warnings through console.error, so count only the app's entries.
+    const appLogs = log.mock.calls.filter((call) => call.arguments[0] === "[Pampered Soul]");
+    assert.equal(appLogs.length, 1);
+    assert.equal((appLogs[0].arguments[1] as { code: string }).code, "P9999");
+    assert.doesNotMatch(JSON.stringify(appLogs[0].arguments), /GuestProfile|secret/);
   } finally {
     prisma.experienceEvent.findMany = originalQuery;
   }

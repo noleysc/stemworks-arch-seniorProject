@@ -3,7 +3,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { appOwnerAllowsPath, homeForRole, isPublicPath, roleAllowsPath } from "@/lib/auth/roles";
-import { canOperateVenture, homeForSession, MESSAGING_AUTH_COOKIE, readSessionFromCookieStore, validateStaffSession } from "@/lib/auth/session";
+import { canOperateVenture, homeForSession, MESSAGING_AUTH_COOKIE, PREVIEW_COOKIE, readSessionFromCookieStore, validateStaffSession } from "@/lib/auth/session";
 import { staffAuthRequired } from "@/lib/auth/staff-memberships";
 
 /** Old paths → three named desks. */
@@ -42,15 +42,23 @@ async function staffApiAccess(request: NextRequest) {
   if (pathname.startsWith("/api/v1/session/")) return NextResponse.next();
   const original = readSessionFromCookieStore(request.cookies);
   const session = await validateStaffSession(original);
+  if (session.preview && (["/api/v1/people", "/api/v1/vendor-profile", "/api/experiences/messaging/run"].includes(pathname) ||
+      pathname.startsWith("/api/v1/demo-pricing/") || pathname.startsWith("/api/v1/financial/"))) {
+    return NextResponse.json({ error: "Exit preview to use this account tool." }, { status: 403 });
+  }
   if (original.staffEmail && !session.signedIn) {
     return NextResponse.json({ error: "This account no longer has access." }, { status: 401 });
   }
   if (isPublicApi(pathname, request.method)) return NextResponse.next();
+  if (pathname === "/api/v1/customer") return NextResponse.next(); // Handler checks managed identity.
+  if (session.signedIn && session.role === "customer") {
+    return NextResponse.json({ error: "Staff access required." }, { status: 403 });
+  }
   // Demo routes use account and finance grants rather than desk-operating permissions.
   if (pathname.startsWith("/api/v1/demo-pricing/") || pathname.startsWith("/api/v1/financial/")) return NextResponse.next();
   // People and vendor profiles enforce their own account and venture permissions.
   if (pathname === "/api/v1/people" || pathname === "/api/v1/vendor-profile") return NextResponse.next();
-  if (!staffAuthRequired()) return NextResponse.next();
+  if (!staffAuthRequired() && !session.preview) return NextResponse.next();
   if (!session.signedIn) return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
   if (session.appOwner || /^\/api\/experiences\/events\/[^/]+\/vendor-view$/.test(pathname)) return NextResponse.next();
 
@@ -81,8 +89,19 @@ export async function middleware(request: NextRequest) {
 async function routeRequest(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Also cover server actions and stale forms in other tabs.
+  if (request.cookies.has(PREVIEW_COOKIE) && !["GET", "HEAD"].includes(request.method) &&
+      pathname !== "/api/v1/session/preview" &&
+      !(pathname === "/api/v1/session/role" && !readSessionFromCookieStore(request.cookies).preview) &&
+      !(request.method === "POST" && /^\/api\/experiences\/events\/[^/]+\/quote$/.test(pathname))) {
+    return NextResponse.json({ error: "Exit preview before making changes." }, { status: 403 });
+  }
   if (pathname.startsWith("/api/")) return staffApiAccess(request);
-  if (pathname === "/vendor/marketing" || pathname.startsWith("/unsubscribe/marketing/")) return NextResponse.next();
+  if (pathname.startsWith("/unsubscribe/marketing/")) return NextResponse.next();
+  if (pathname === "/vendor/marketing") {
+    const session = readSessionFromCookieStore(request.cookies);
+    return session.preview || session.role === "customer" ? redirectTo(request, homeForSession(session)) : NextResponse.next();
+  }
 
   for (const rule of LEGACY_REWRITES) {
     const match = pathname.match(rule.from);
@@ -100,6 +119,7 @@ async function routeRequest(request: NextRequest) {
     url.search = "";
     const response = NextResponse.redirect(url);
     response.cookies.set("stemworks_session", "", { path: "/", maxAge: 0 });
+    response.cookies.delete(PREVIEW_COOKIE);
     response.cookies.set("stemworks_role", "", { path: "/", maxAge: 0 });
     response.cookies.set("stemworks-password-setup", "", { path: "/", maxAge: 0 });
     for (const { name } of request.cookies.getAll()) {
@@ -120,7 +140,8 @@ async function routeRequest(request: NextRequest) {
   }
 
   // Locked venture users: `/` is the app-owner hub only — send them home. Use /login?logout=1 to leave.
-  if (!state.appOwner && (pathname === "/" || pathname === "/login")) {
+  if (!state.appOwner && (pathname === "/" || pathname === "/login" ||
+      (state.preview && (pathname === "/people" || pathname.startsWith("/account/"))))) {
     return redirectTo(request, homeForRole(state.role, state.activeVenture));
   }
 

@@ -42,7 +42,7 @@ export default function DashboardPage({
   const eventDesk = tenantKey === "pampered_soul" ? "pampered_soul" : tenantKey === "diaz_ventures" ? "jade" : undefined;
   // Presentation only: the summary is shown to the account's own owner or manager where Financial Management is
   // available. App owners and employees never get it; the finance API still enforces every permission.
-  const showFinanceSummary = hasPricingFinanceSession(session) && !appOwner && (role === "owner" || role === "manager");
+  const showFinanceSummary = !session.preview && hasPricingFinanceSession(session) && !appOwner && (role === "owner" || role === "manager");
 
   return (
     <div className="space-y-6">

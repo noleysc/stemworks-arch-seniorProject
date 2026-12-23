@@ -7,10 +7,10 @@ import { getDemoSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
-export default function PortalPage() {
+export default function PortalPage({ searchParams }: { searchParams: { venture?: string } }) {
   const { role, definition } = getDemoSession();
-  if (role !== "customer" && role !== "owner") {
+  if (role !== "customer") {
     redirect(definition.homeHref);
   }
-  return <CustomerHome />;
+  return <CustomerHome venture={searchParams.venture} />;
 }

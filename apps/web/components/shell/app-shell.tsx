@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { SessionPanel } from "@/components/shell/session-panel";
+import { ViewAs } from "@/components/shell/view-as";
 import { DeskNavLinks } from "@/components/shell/desk-nav";
 import { buttonVariants } from "@/components/ui/button";
 import type { AppRole, RoleDefinition } from "@/lib/auth/roles";
@@ -15,6 +16,7 @@ import { activeNavigationHref, navigationCurrent } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 export function AppShell({
+  preview,
   role,
   venture,
   definition: sessionDefinition,
@@ -25,6 +27,7 @@ export function AppShell({
   children,
 }: {
   role: AppRole;
+  preview?: boolean;
   venture: VentureKey;
   definition: RoleDefinition;
   appOwner: boolean;
@@ -45,10 +48,16 @@ export function AppShell({
     : venture;
   const definition = viewedVenture === venture ? sessionDefinition : getAppOwnerDefinition(viewedVenture);
   const activeHref = activeNavigationHref(pathname, definition.nav);
+  const account = !preview && <>
+    <ViewAs role={role} appOwner={appOwner} venture={viewedVenture} />
+    <SessionPanel role={role} appOwner={appOwner} pricingFinance={pricingFinance}
+      hasPasswordAccount={hasPasswordAccount} canOpenPeople={canOpenPeople}
+      persona={definition.persona} ventureName={definition.ventureName} />
+  </>;
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
-      <div className="mx-auto flex min-h-screen max-w-[1400px]">
+      <div className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-r border-stone-900/10 bg-white/80 px-4 py-5 backdrop-blur md:flex">
           <Link href={definition.homeHref} className="block px-1">
             <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-stone-500">Stemworks</p>
@@ -74,16 +83,8 @@ export function AppShell({
               );
             })}
           </nav>
-          <div className="mt-4 shrink-0 border-t border-stone-200 pt-4">
-            <SessionPanel
-              role={role}
-              appOwner={appOwner}
-              pricingFinance={pricingFinance}
-              hasPasswordAccount={hasPasswordAccount}
-              canOpenPeople={canOpenPeople}
-              persona={definition.persona}
-              ventureName={definition.ventureName}
-            />
+          <div className="mt-4 shrink-0 space-y-3 border-t border-stone-200 pt-4">
+            {account}
           </div>
         </aside>
 
@@ -103,19 +104,11 @@ export function AppShell({
               </Link>
             </div>
             <DeskNavLinks label="Main navigation" className="mt-2" links={definition.nav} />
-            <div className="mt-3">
-              <SessionPanel
-                role={role}
-                appOwner={appOwner}
-                pricingFinance={pricingFinance}
-                hasPasswordAccount={hasPasswordAccount}
-                canOpenPeople={canOpenPeople}
-                persona={definition.persona}
-                ventureName={definition.ventureName}
-              />
+            <div className="mt-3 space-y-3">
+              {account}
             </div>
           </header>
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+          <main className="w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-8">{children}</main>
         </div>
       </div>
     </div>

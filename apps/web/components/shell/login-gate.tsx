@@ -13,6 +13,7 @@ type SessionMeta = {
   signedIn?: boolean;
   homeHref?: string;
   staffAuthRequired?: boolean;
+  customerSignup?: boolean;
   demoLoginAllowed?: boolean;
   supabaseConfigured?: boolean;
 };
@@ -21,6 +22,8 @@ export function LoginGate() {
   const [pending, setPending] = useState(false);
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [passwordCreated, setPasswordCreated] = useState(false);
+  const [signup, setSignup] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [venture, setVenture] = useState<VentureKey | null>(null);
   const [role, setRole] = useState<AppRole | null>(null);
@@ -83,8 +86,15 @@ export function LoginGate() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const payload = (await response.json()) as { homeHref?: string; error?: string };
+      const payload = (await response.json()) as { homeHref?: string; error?: string; checkEmail?: boolean };
       if (!response.ok) throw new Error(payload.error || "Could not sign in.");
+      if (payload.checkEmail) {
+        setCheckEmail(true);
+        setSignup(false);
+        setPassword("");
+        setPending(false);
+        return;
+      }
       window.location.assign(payload.homeHref || "/");
     } catch (err) {
       setPending(false);
@@ -99,7 +109,8 @@ export function LoginGate() {
     )}>
       <header>
         <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Stemworks</p>
-        <h1 className="mt-2 font-display text-4xl text-stone-950 sm:text-5xl">Sign in</h1>
+        <h1 className="mt-2 font-display text-4xl text-stone-950 sm:text-5xl">{signup ? "Customer sign-up" : "Sign in"}</h1>
+        {checkEmail && <p role="status" className="mt-3 text-green-800">Check your email for a confirmation link, then sign in. Already registered? Sign in below.</p>}
         {loadingMeta ? (
           <p role="status" className="mt-3 text-sm text-stone-500">Loading sign-in…</p>
         ) : showEmailSignIn || showDemo ? (
@@ -117,11 +128,21 @@ export function LoginGate() {
           className="mt-6 max-w-md space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void post({ action: "login_staff", email, password }).catch((err) => {
+            const fields = new FormData(event.currentTarget);
+            void post({ action: signup ? "signup_customer" : "login_staff", email, password,
+              fullName: fields.get("fullName"), phone: fields.get("phone") }).catch((err) => {
               setError(err instanceof Error ? err.message : "Could not sign in.");
             });
           }}
         >
+          {signup && <>
+            <label className="block text-sm">Full name
+              <input required name="fullName" autoComplete="name" maxLength={120} className="mt-1 w-full rounded-2xl border px-4 py-3" />
+            </label>
+            <label className="block text-sm">Phone
+              <input required name="phone" type="tel" autoComplete="tel" minLength={7} maxLength={30} className="mt-1 w-full rounded-2xl border px-4 py-3" />
+            </label>
+          </>}
           <label className="block space-y-1.5">
             <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">Email</span>
             <input
@@ -138,7 +159,9 @@ export function LoginGate() {
             <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">Password</span>
             <input
               type="password"
-              autoComplete="current-password"
+              autoComplete={signup ? "new-password" : "current-password"}
+              minLength={signup ? 10 : undefined}
+              placeholder={signup ? "At least 10 characters" : undefined}
               required
               value={password}
               disabled={pending || !meta.supabaseConfigured}
@@ -154,8 +177,12 @@ export function LoginGate() {
               (pending || !meta.supabaseConfigured || !email.trim() || !password) && "opacity-40",
             )}
           >
-            {pending ? "Signing in…" : "Sign in"}
+            {pending ? "Please wait…" : signup ? "Create customer account" : "Sign in"}
           </button>
+          {meta.customerSignup && <button type="button" className="text-sm underline" disabled={pending}
+            onClick={() => { setSignup(!signup); setError(null); setCheckEmail(false); setPassword(""); }}>
+            {signup ? "Back to sign in" : "Create a customer account"}
+          </button>}
           {!meta.supabaseConfigured ? (
             <p className="text-sm text-amber-800">Email sign-in hasn’t been configured for this deployment.</p>
           ) : null}
@@ -168,6 +195,11 @@ export function LoginGate() {
             <p className="mt-8 border-t border-stone-200 pt-6 text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">Demo desk</p>
           ) : null}
 
+          <button type="button" disabled={pending} className="mt-4 rounded-full border px-5 py-2 text-sm"
+            onClick={() => void post({ action: "login", role: "customer", venture: "pampered_soul" })
+              .catch(() => setError("Could not start the customer demo."))}>
+            Explore as a demo customer
+          </button>
           <section className={cn("space-y-3", showEmailSignIn ? "mt-4" : "mt-6")}>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-stone-500">1 · Venture</p>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -199,7 +231,7 @@ export function LoginGate() {
               <p className="text-sm text-stone-500">Select a venture first.</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {roles.map((item) => (
+                {roles.filter(item => item.key !== "customer").map((item) => (
                   <button
                     key={item.key}
                     type="button"

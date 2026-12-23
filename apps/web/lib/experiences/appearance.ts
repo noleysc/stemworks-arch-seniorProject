@@ -13,12 +13,15 @@ import {
 import { PublicError } from "@/lib/experiences/errors";
 import { DEFAULT_EVENT_DESK, EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { eventVenture } from "@/lib/experiences/event-scope";
+import { JADE_EXPERIENCES, PAMPERED_SOUL } from "@/lib/tenancy";
 
 /** Server-side persistence for the spa's guest look. Theme math lives in `appearance-theme`. */
 
 export async function getSpaAppearance(desk: EventDesk = DEFAULT_EVENT_DESK): Promise<SpaAppearance> {
-  const venture = await eventVenture(desk);
-  const row = await prisma.ventureAppearance.findUnique({ where: { ventureId: venture.id } });
+  const venture = desk === "jade"
+    ? { key: JADE_EXPERIENCES.key, tenant: { key: "diaz_ventures" } }
+    : { key: PAMPERED_SOUL.key, tenant: { key: "pampered_soul" } };
+  const row = await prisma.ventureAppearance.findFirst({ where: { venture } });
   return row ? toAppearance(row) : defaultAppearance(desk);
 }
 

@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { prisma } from "@/lib/db";
+import { isPreviewRequest } from "@/lib/auth/session";
 
 export const TENANTS = {
   luminary: {
@@ -62,6 +63,10 @@ export const PAMPERED_EVENTS = PAMPERED_SOUL;
 
 export async function ensureTenant(key: keyof typeof TENANTS) {
   const seed = TENANTS[key];
+  if (isPreviewRequest()) {
+    return await prisma.tenant.findUnique({ where: { key: seed.key } }) ??
+      { ...seed, id: `preview:${seed.key}`, isActive: true, createdAt: new Date() };
+  }
   return prisma.tenant.upsert({
     where: { key: seed.key },
     update: { name: seed.name, planTier: seed.planTier, isActive: true },
@@ -81,6 +86,10 @@ async function ensureVenture(
   },
 ) {
   const tenant = await ensureTenant(tenantKey);
+  if (isPreviewRequest()) {
+    return await prisma.venture.findUnique({ where: { tenantId_key: { tenantId: tenant.id, key: seed.key } } }) ??
+      { ...seed, id: `preview:${seed.key}`, tenantId: tenant.id, createdAt: new Date() };
+  }
   return prisma.venture.upsert({
     where: { tenantId_key: { tenantId: tenant.id, key: seed.key } },
     update: {

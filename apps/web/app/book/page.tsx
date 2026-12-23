@@ -5,6 +5,8 @@ import { SpaBrandMark, SpaGuestTheme } from "@/components/experiences/spa-guest-
 import { businessToday } from "@/lib/dates";
 import { getSpaAppearance } from "@/lib/experiences/appearance";
 import { DEFAULT_EVENT_LOCATION } from "@/lib/experiences/catalog";
+import { getDemoSession } from "@/lib/auth/session";
+import { customerDetails, simulateCheckout } from "@/lib/customer";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,7 @@ export default async function BookServicePage({
 }) {
   const loop = searchParams?.loop === "1" || searchParams?.loop === "true";
   const appearance = await getSpaAppearance();
+  const session = getDemoSession();
 
   return (
     <SpaGuestTheme appearance={appearance} surface="booking" className="relative min-h-screen overflow-clip">
@@ -50,6 +53,8 @@ export default async function BookServicePage({
           ) : null}
         </section>
         <ServiceBookForm
+          contact={loop ? undefined : await customerDetails(session)}
+          simulate={simulateCheckout(session)}
           loop={loop}
           minDate={businessToday()}
           showIcons={appearance.showServiceIcons}

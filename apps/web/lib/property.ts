@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 import { prisma } from "@/lib/db";
+import { isPreviewRequest } from "@/lib/auth/session";
 import { ensureTenant } from "@/lib/tenancy";
 
 export const LUMINARY = {
@@ -28,6 +29,10 @@ const sourceKeyPattern = /^[a-z][a-z0-9_]{0,40}$/;
 
 export async function ensureLuminary() {
   const tenant = await ensureTenant("luminary");
+  if (isPreviewRequest()) {
+    return await prisma.property.findUnique({ where: { key: LUMINARY.key } }) ??
+      { ...LUMINARY, id: "preview:luminary", tenantId: tenant.id, createdAt: new Date() };
+  }
   const property = await prisma.property.upsert({
     where: { key: LUMINARY.key },
     update: {

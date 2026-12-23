@@ -30,7 +30,7 @@ test("demo roles map to product language per venture", () => {
   assert.equal(getRole("owner", "pampered_soul").persona, "Morgan Spa");
   assert.equal(getRole("vendor", "diaz_ventures").persona, "Wax & Wick Supply");
   assert.equal(getAppOwnerDefinition("luminary").persona, "Stemworks Owner");
-  assert.equal(homeForRole("customer", "pampered_soul"), "/portal?venture=pampered_soul");
+  assert.equal(homeForRole("customer", "pampered_soul"), "/portal");
   assert.equal(homeForRole("vendor", "luminary"), "/vendor?venture=luminary");
   assert.equal(homeForRole("employee", "diaz_ventures"), "/jade");
   assert.ok(
@@ -165,7 +165,7 @@ test("path gates lock venture roles and open all desks for app ownership", () =>
   assert.equal(isPublicPath("/gift"), true);
   assert.equal(isPublicPath("/thepamperedsoul/gift-cards"), false);
   assert.equal(roleAllowsPath("customer", "/gift", "pampered_soul"), true);
-  assert.equal(roleAllowsPath("customer", "/gift", "luminary"), false);
+  assert.equal(roleAllowsPath("customer", "/gift", "luminary"), true);
   assert.equal(roleAllowsPath("customer", "/thepamperedsoul/gift-cards", "pampered_soul"), false);
   assert.equal(roleAllowsPath("employee", "/thepamperedsoul/gift-cards", "pampered_soul"), true);
   assert.equal(isPublicPath("/luminary"), false);

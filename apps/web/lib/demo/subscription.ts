@@ -40,6 +40,26 @@ export function nextPeriod(start: Date, interval: "monthly" | "annual") {
   return new Date(Date.UTC(year, month, Math.min(start.getUTCDate(), days)));
 }
 
+// The owner overview projects overdue periods without writing renewals or audit entries.
+export function renewalTerms(subscription: DemoSubscription, now: Date, published: Catalog) {
+  const effective = currentVentures(subscription.effective);
+  const proposed = subscription.pendingInterval ? currentVentures(subscription.pending) : effective;
+  const expired = proposed.length === 0;
+  const manual = !expired && calculateQuote(published, proposed).manualQuote;
+  const interval = intervalSchema.parse(manual ? subscription.interval : subscription.pendingInterval ?? subscription.interval);
+  const available = new Set(published.blocks.filter(block => block.available).map(block => block.key));
+  const selected = manual ? effective : proposed.map(venture => ({
+    ...venture, blocks: venture.blocks.filter(block => available.has(block)),
+  }));
+  let start = subscription.periodEnd;
+  let end = nextPeriod(start, interval);
+  while (!expired && end <= now) {
+    start = end;
+    end = nextPeriod(start, interval);
+  }
+  return { selected, interval, expired, manual, start, end };
+}
+
 export function priceConfiguration(input: VentureInput[], previous: PricedVenture[], now: Date) {
   const existing = new Map(previous.map((venture) => [venture.id, venture.createdAt]));
   const priorMaximum = Math.max(now.getTime() - 1, ...previous.map((venture) => Date.parse(venture.createdAt)));

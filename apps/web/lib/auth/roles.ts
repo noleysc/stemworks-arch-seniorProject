@@ -1,8 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
 /**
- * Per-venture roles. Login locks you into one venture + role.
- * Stemworks app ownership is the only way to browse every venture.
+ * Staff roles are venture-scoped. Customers browse a shared public catalog.
  */
 
 import {
@@ -43,26 +42,23 @@ export type RoleDefinition = {
 export const DEFAULT_ROLE: AppRole = "owner";
 export const DEFAULT_VENTURE: VentureKey = "pampered_soul";
 
-const PERSONAS: Record<VentureKey, Record<AppRole, string>> = {
+const PERSONAS: Record<VentureKey, Record<Exclude<AppRole, "customer">, string>> = {
   luminary: {
     owner: "Alex Rivera",
     manager: "Luminary Manager",
     employee: "Jordan Lee",
-    customer: "Sam Guest",
     vendor: "Coastal AV Co.",
   },
   diaz_ventures: {
     owner: "Nolan Diaz",
     manager: "Jade Manager",
     employee: "Casey Pour",
-    customer: "Retail Buyer",
     vendor: "Wax & Wick Supply",
   },
   pampered_soul: {
     owner: "Morgan Spa",
     manager: "Spa Manager",
     employee: "Riley Desk",
-    customer: "Blake Guest",
     vendor: "Jade Haven",
   },
 };
@@ -112,25 +108,18 @@ function employeeNav(venture: VentureKey): NavItem[] {
   ];
 }
 
-function customerNav(venture: VentureKey): NavItem[] {
-  const meta = getVenture(venture);
-  if (venture === "pampered_soul") {
-    return [
-      { href: meta.portalHref, label: "My portal", description: "Tickets and appointments" },
-      { href: "/book", label: "Book a service", description: "Spa appointment" },
-      { href: "/gift", label: "Gift cards", description: "Give a card or voucher" },
-      { href: "/book?loop=1", label: "Lobby display", description: "Kiosk loop" },
-    ];
-  }
-  if (venture === "luminary") {
-    return [
-      { href: meta.portalHref, label: "Guest portal", description: "Your stay and dining" },
-      { href: "/luminary", label: "Property info", description: "Luminary overview" },
-    ];
-  }
+export function previewRoles(role: AppRole, appOwner: boolean): AppRole[] {
+  const hierarchy: AppRole[] = ["owner", "manager", "employee", "customer"];
+  if (appOwner) return hierarchy;
+  return role === "vendor" ? [] : hierarchy.slice(hierarchy.indexOf(role) + 1);
+}
+
+function customerNav(): NavItem[] {
   return [
-    { href: meta.portalHref, label: "Shopper portal", description: "Your Jade orders" },
-    { href: "/jade/products", label: "Products", description: "Finished goods" },
+    { href: "/portal", label: "Explore businesses", description: "Events and products" },
+    { href: "/portal/events", label: "My events", description: "Registrations" },
+    { href: "/portal/orders", label: "My orders", description: "Purchases" },
+    { href: "/portal/profile", label: "My profile", description: "Contact details" },
   ];
 }
 
@@ -170,7 +159,7 @@ const ROLE_COPY: Record<
   customer: {
     label: "Customer",
     kernelHint: "client",
-    summary: (name) => `${name} guest/shopper surface — locked to this venture.`,
+    summary: () => "Explore Stemworks businesses, events and products.",
     canSeeMoney: false,
     canEditInvites: false,
     canOperateDesk: false,
@@ -196,7 +185,7 @@ export function getRole(role: AppRole, venture: VentureKey = DEFAULT_VENTURE): R
         : role === "employee"
           ? employeeNav(venture)
           : role === "customer"
-            ? customerNav(venture)
+            ? customerNav()
             : vendorNav(venture);
   const homeHref =
     role === "owner" || role === "manager"
@@ -204,7 +193,7 @@ export function getRole(role: AppRole, venture: VentureKey = DEFAULT_VENTURE): R
       : role === "employee"
         ? meta.deskHref
         : role === "customer"
-          ? meta.portalHref
+          ? "/portal"
           : meta.vendorHref;
 
   return {
@@ -218,8 +207,8 @@ export function getRole(role: AppRole, venture: VentureKey = DEFAULT_VENTURE): R
     canEditInvites: copy.canEditInvites && venture === "pampered_soul",
     canOperateDesk: copy.canOperateDesk,
     ventureKey: venture,
-    ventureName: meta.name,
-    persona: PERSONAS[venture][role],
+    ventureName: role === "customer" ? "My account" : meta.name,
+    persona: role === "customer" ? "Customer" : PERSONAS[venture][role],
   };
 }
 
@@ -287,12 +276,16 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export function roleAllowsPath(role: AppRole, pathname: string, venture: VentureKey): boolean {
+  if (role === "customer") {
+    return pathname === "/" || pathname === "/portal" || pathname.startsWith("/portal/") ||
+      pathname.startsWith("/e/") || pathname === "/book" || pathname.startsWith("/book/") || pathname === "/gift";
+  }
   if (pathname === "/account/pricing") return role === "owner";
   if (pathname === "/account/finance") return role === "owner" || role === "manager" || role === "employee";
   if (pathname === "/people") return role === "owner" || role === "manager";
   if (pathname.startsWith("/e/")) return true;
   if (pathname === "/book" || pathname.startsWith("/book/") || pathname === "/gift") {
-    return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "manager" || role === "employee");
+    return venture === "pampered_soul" && (role === "owner" || role === "manager" || role === "employee");
   }
   if (pathname === "/") return true;
 
@@ -309,7 +302,6 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
     return (
       pathname.startsWith(getVenture(venture).deskHref) ||
       pathname.startsWith("/dashboard") ||
-      pathname.startsWith("/portal") ||
       pathname.startsWith("/vendor")
     );
   }
@@ -322,15 +314,6 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
       if (pathname.startsWith("/thepamperedsoul/appearance")) return false;
     }
     return pathname.startsWith(getVenture(venture).deskHref) || pathname.startsWith("/dashboard");
-  }
-
-  if (role === "customer") {
-    return (
-      pathname.startsWith("/portal") ||
-      (venture === "pampered_soul" && (pathname.startsWith("/book") || pathname.startsWith("/e/"))) ||
-      (venture === "luminary" && pathname.startsWith("/luminary")) ||
-      (venture === "diaz_ventures" && pathname.startsWith("/jade/products"))
-    );
   }
 
   if (role === "vendor") {

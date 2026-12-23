@@ -8,6 +8,6 @@ export function canPreviewPeople(session: DemoSessionState) {
 }
 
 export function canOpenPeople(session: DemoSessionState) {
-  return session.signedIn && (session.appOwner || session.role === "owner" || session.role === "manager") &&
+  return session.signedIn && !session.preview && (session.appOwner || session.role === "owner" || session.role === "manager") &&
     (Boolean(session.staffEmail) || canPreviewPeople(session));
 }
