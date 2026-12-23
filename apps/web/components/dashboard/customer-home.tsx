@@ -2,7 +2,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, Flower2, Hotel, Leaf } from "lucide-react";
 import { getDemoSession } from "@/lib/auth/session";
-import { getVenture, isVentureKey, listVentures } from "@/lib/auth/ventures";
+import { getVenture, isVentureKey } from "@/lib/auth/ventures";
+import { businessDirectory } from "@/lib/business-directory";
 import { customerId } from "@/lib/customer";
 import { businessToday, formatEventWhen } from "@/lib/dates";
 import { prisma } from "@/lib/db";
@@ -30,21 +31,13 @@ const action = "inline-block rounded-full bg-stone-950 px-5 py-2.5 text-sm font-
 
 export async function CustomerHome({ venture }: { venture?: string }) {
   if (!isVentureKey(venture)) {
-    const tenants = await prisma.tenant.findMany({
-      where: { key: { in: listVentures().map(item => item.key) } },
-      select: { key: true, isActive: true, ventures: {
-        where: { key: { in: [PAMPERED_SOUL.key, JADE_FLOWERS.key, JADE_EXPERIENCES.key] } },
-        select: { appearance: { select: { logoUrl: true } } },
-      } },
-    });
+    const directory = await businessDirectory();
     return <section className="space-y-6">
       <h1 className="font-display text-4xl">Explore businesses</h1>
       <div className="grid gap-4 lg:grid-cols-3">
-        {listVentures().map(item => {
+        {directory.filter(item => item.isActive).map(item => {
           const { icon: Icon, color, description } = businesses[item.key];
-          const tenant = tenants.find(row => row.key === item.key);
-          if (tenant?.isActive === false) return null;
-          const logo = tenant?.ventures.find(row => row.appearance?.logoUrl)?.appearance?.logoUrl;
+          const { logo } = item;
           return <Link key={item.key} href={item.portalHref} className={`${card} group space-y-4 transition hover:border-stone-500`}>
             <div className="flex items-center justify-between">
               {logo ? <Image unoptimized src={logo} alt="" width={56} height={56} className="h-14 w-14 rounded-xl object-contain" /> :

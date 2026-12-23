@@ -2,11 +2,11 @@
 
 import type { DemoSubscription, Prisma } from "@/generated/demo-client";
 import type { DemoSessionState } from "@/lib/auth/session";
-import { calculateQuote, financialBlock, hasBlock, intervalSchema } from "@/lib/demo/pricing";
+import { calculateQuote, financialBlock, hasBlock } from "@/lib/demo/pricing";
 import { accountName, customerActor, demoEndpoint, DemoError, demoTransaction, requireAccountOwner } from "@/lib/demo/server";
 import {
   changeSchema, configurationSchema, currentVentures, ensureFinanceEntity, getCatalog, nextPeriod,
-  previewConfiguration, priceConfiguration, utcDay,
+  previewConfiguration, priceConfiguration, renewalTerms, utcDay,
 } from "@/lib/demo/subscription";
 
 async function state(tx: Prisma.TransactionClient, session: DemoSessionState, renew = false) {
@@ -36,22 +36,8 @@ async function advance(
   published: Awaited<ReturnType<typeof getCatalog>>,
 ) {
   const key = session.activeVenture;
-  const effective = currentVentures(subscription.effective);
-  const proposed = subscription.pendingInterval ? currentVentures(subscription.pending) : effective;
-  const expired = proposed.length === 0;
-  const manual = !expired && calculateQuote(published.rules, proposed).manualQuote;
-  const interval = intervalSchema.parse(manual ? subscription.interval : subscription.pendingInterval ?? subscription.interval);
+  const { selected, interval, expired, manual, start, end } = renewalTerms(subscription, now, published.rules);
   const catalog = manual ? await getCatalog(tx, subscription.catalogVersion) : published;
-  const available = new Set(catalog.rules.blocks.filter((block) => block.available).map((block) => block.key));
-  const selected = manual ? effective : proposed.map((venture) => ({
-    ...venture, blocks: venture.blocks.filter((block) => available.has(block)),
-  }));
-  let start = subscription.periodEnd;
-  let end = nextPeriod(start, interval);
-  while (!expired && end <= now) {
-    start = end;
-    end = nextPeriod(start, interval);
-  }
   const updated = await tx.demoSubscription.update({
     where: { accountKey: key },
     data: {

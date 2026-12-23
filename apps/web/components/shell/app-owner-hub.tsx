@@ -3,15 +3,23 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
+import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { listVentures, type VentureKey } from "@/lib/auth/ventures";
+import type { VentureKey, VentureMeta } from "@/lib/auth/ventures";
+import { formatDate } from "@/lib/dates";
+import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-export function AppOwnerHub({ activeVenture }: { activeVenture: VentureKey }) {
+type DirectoryEntry = VentureMeta & {
+  logo: string | null; status: string; monthly: number | null; modules: number | null;
+  end?: string; cancelling?: boolean;
+};
+
+export function AppOwnerHub({ activeVenture, ventures }: { activeVenture: VentureKey; ventures: DirectoryEntry[] }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ventures = listVentures();
 
   useEffect(() => {
     const restore = () => setPending(false);
@@ -39,43 +47,45 @@ export function AppOwnerHub({ activeVenture }: { activeVenture: VentureKey }) {
 
   return (
     <div>
-      <div className="max-w-2xl">
-        <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Stemworks · App ownership</p>
-        <h1 className="mt-2 font-display text-5xl text-stone-950">Every venture</h1>
-      </div>
-
-      <div className="mt-10 grid gap-4 md:grid-cols-3">
+      <h2 id="businesses" tabIndex={-1} className="scroll-mt-5 font-display text-3xl">Business directory <span className="text-stone-500">({ventures.length})</span></h2>
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
         {ventures.map((venture) => (
-          <button
+          <article
             key={venture.key}
-            type="button"
-            disabled={pending}
-            onClick={() => void openVenture(venture.key, venture.deskHref)}
             className={cn(
-              "rounded-3xl border bg-white/90 p-6 text-left transition hover:border-stone-900/30",
-              venture.key === activeVenture ? "border-stone-950" : "border-stone-900/10",
-              pending && "opacity-60",
+              "relative flex min-w-0 flex-col gap-5 rounded-2xl border bg-white/90 p-5 transition hover:border-emerald-800",
+              venture.key === activeVenture ? "border-emerald-800/60" : "border-stone-900/10",
             )}
           >
-            <p className="mt-2 font-display text-3xl text-stone-950">{venture.shortName}</p>
-            <p className="mt-4 text-[11px] uppercase tracking-[0.16em] text-stone-500">
-              {venture.key === activeVenture ? "Active view" : "Open desk"}
-            </p>
-          </button>
+            <div className="flex items-center gap-3">
+              {venture.logo ? <Image src={venture.logo} alt="" unoptimized width={48} height={48} className="size-12 rounded-xl object-contain" /> :
+                <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-50 font-display text-2xl text-emerald-900">
+                  {venture.shortName[0]}
+                </span>}
+              <div>
+                <h3 className="font-display text-2xl">{venture.name}</h3>
+                <p className={cn("text-sm", venture.cancelling ? "text-amber-800" : "text-stone-600")}>
+                  {venture.status}{venture.key === activeVenture && " · Current desk"}
+                </p>
+              </div>
+            </div>
+            <dl className="mt-auto space-y-2 text-sm">
+              <div className="flex justify-between gap-3"><dt>Monthly revenue</dt><dd>{formatMoney(venture.monthly)}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Subscribed modules</dt><dd>{venture.modules ?? "—"}</dd></div>
+              <div className="flex justify-between gap-3"><dt>{venture.cancelling ? "Ends" : "Next renewal"}</dt><dd>{formatDate(venture.end)}</dd></div>
+            </dl>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
+              <button type="button" disabled={pending} aria-label={`Open ${venture.name} desk`}
+                onClick={() => void openVenture(venture.key, venture.deskHref)}
+                className="flex items-center gap-2 rounded-full bg-stone-950 px-4 py-2 font-medium text-white after:absolute after:inset-0 after:rounded-2xl disabled:opacity-60">
+                Open desk <ArrowUpRight aria-hidden className="size-4" />
+              </button>
+              <Link href={venture.dashboardHref} aria-label={`${venture.name} command board`}
+                className="relative underline underline-offset-4">Command board</Link>
+            </div>
+          </article>
         ))}
       </div>
-
-      <p className="mt-8 text-sm text-stone-600">
-        Boards:{" "}
-        {ventures.map((venture, index) => (
-          <span key={venture.key}>
-            {index > 0 ? " · " : null}
-            <Link href={venture.dashboardHref} className="underline underline-offset-4">
-              {venture.shortName}
-            </Link>
-          </span>
-        ))}
-      </p>
 
       {error ? (
         <p role="alert" className="mt-4 text-sm text-red-700">
