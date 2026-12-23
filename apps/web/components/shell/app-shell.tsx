@@ -57,7 +57,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_#f5f0e8,_#eef2f6_45%,_#e7ebe8)]">
-      <div className="mx-auto flex min-h-screen max-w-[1400px]">
+      <div className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-r border-stone-900/10 bg-white/80 px-4 py-5 backdrop-blur md:flex">
           <Link href={definition.homeHref} className="block px-1">
             <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-stone-500">Stemworks</p>
@@ -108,7 +108,7 @@ export function AppShell({
               {account}
             </div>
           </header>
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+          <main className="w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-8">{children}</main>
         </div>
       </div>
     </div>

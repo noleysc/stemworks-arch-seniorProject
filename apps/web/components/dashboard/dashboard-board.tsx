@@ -104,8 +104,8 @@ export function DashboardBoard({
     : null;
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 min-[2200px]:grid-cols-[2fr_1fr_1.25fr]">
+      <section className="col-span-full min-w-0 space-y-5 rounded-2xl border border-stone-200 bg-white p-5 min-[2200px]:col-span-1">
         <PageHeader
           title="Command board"
           eyebrow={payload.tenant.name}
@@ -162,7 +162,14 @@ export function DashboardBoard({
 
       <DashboardTodoList tenantKey={tenantKey} />
 
-      <section className="grid gap-3 lg:grid-cols-2">
+      <section className={cn(
+        "col-span-full grid min-w-0 gap-4",
+        payload.ventures.length === 1 && "xl:col-span-1",
+        // Keep four cards in balanced rows until all four fit together.
+        payload.ventures.length === 4
+          ? "lg:grid-cols-2 min-[1744px]:grid-cols-4"
+          : "lg:grid-cols-[repeat(auto-fit,minmax(21rem,1fr))]",
+      )}>
         {payload.ventures.map((card) => (
           <article
             key={card.key}
@@ -215,7 +222,10 @@ export function DashboardBoard({
         ))}
       </section>
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-5">
+      <section className={cn(
+        "col-span-full min-w-0 rounded-2xl border border-stone-200 bg-white p-5",
+        payload.ventures.length === 1 && "xl:col-span-1 min-[2200px]:col-span-2",
+      )}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-display text-2xl">Timeline</h2>
           <div className="flex gap-2">
@@ -230,9 +240,9 @@ export function DashboardBoard({
         {payload.milestones.length === 0 ? (
           <p className="mt-3 text-sm text-stone-600">No open milestones in this horizon.</p>
         ) : (
-          <div className="mt-4 flex gap-3 overflow-x-auto pb-2">
+          <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
             {payload.milestones.map((item) => (
-              <div key={item.id} className="min-w-[220px] rounded-xl border border-stone-200 p-3">
+              <div key={item.id} className="min-w-0 break-words rounded-xl border border-stone-200 p-3">
                 <span className={cn("mb-2 inline-block h-1.5 w-10 rounded-full", tokenClass[item.colorToken] ?? "bg-stone-500")} />
                 <p className="text-sm font-medium text-stone-950">{item.title}</p>
                 <p className="mt-1 text-xs text-stone-500">{formatDate(item.dueOn)}</p>
