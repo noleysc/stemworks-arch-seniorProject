@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { prisma } from "@/lib/db";
 import { listCrmContacts, vendorGuestView } from "@/lib/experiences/crm";
+import { getEventBySlug } from "@/lib/experiences/events";
 import { createOwnerEvent } from "@/lib/experiences/planner";
 import { revokeVendorConsent, submitRsvp } from "@/lib/experiences/rsvp";
 import { eventScorecard } from "@/lib/experiences/scorecard";
@@ -136,7 +137,16 @@ test("declined demo card does not create tickets", async () => {
     /declined/i,
   );
 
-  assert.equal(await prisma.eventRegistration.count({ where: { eventId: event.id } }), 0);
+  const registrations = await prisma.eventRegistration.findMany({
+    where: { eventId: event.id },
+    select: { status: true, paymentStatus: true, confirmationCode: true },
+  });
+  assert.deepEqual(registrations, [{ status: "cancelled", paymentStatus: "failed", confirmationCode: null }]);
+
+  const updatedEvent = await getEventBySlug(event.slug);
+  const tier = updatedEvent?.tiers.find(({ key }) => key === "early-bird");
+  assert.ok(tier);
+  assert.equal(tier.remaining, tier.quantityAvailable);
 });
 
 test("revoking marketing consent strips contact channels from that business CRM only", async () => {

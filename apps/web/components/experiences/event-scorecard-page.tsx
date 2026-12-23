@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/money";
 import { spaAppointmentReport } from "@/lib/experiences/appointments";
 import { appointmentStatusLabel, paymentStatusLabel } from "@/lib/experiences/appointment-catalog";
 import { listExperienceEvents } from "@/lib/experiences/events";
+import { giftSummary } from "@/lib/experiences/gift-cards";
 import { eventScorecard } from "@/lib/experiences/scorecard";
 import { EVENT_DESKS, type EventDesk } from "@/lib/experiences/event-desks";
 import { canUseEventDesk } from "@/lib/experiences/event-scope";
@@ -19,9 +20,10 @@ export async function EventScorecardPage({ desk, slug }: { desk: EventDesk; slug
   const config = EVENT_DESKS[desk];
   const events = await listExperienceEvents(desk);
   const requested = events.find((item) => item.slug === slug)?.slug;
-  const [scorecard, spaReport] = await Promise.all([
+  const [scorecard, spaReport, gifts] = await Promise.all([
     eventScorecard(requested, desk),
     config.spa ? spaAppointmentReport() : null,
+    config.spa ? giftSummary() : null,
   ]);
   const checkInPct =
     scorecard?.checkInRate == null ? "—" : `${Math.round(scorecard.checkInRate * 100)}%`;
@@ -51,6 +53,27 @@ export async function EventScorecardPage({ desk, slug }: { desk: EventDesk; slug
           <Metric label="Completed" value={String(spaReport.completedCount)} />
           <Metric label="No-shows" value={String(spaReport.noShowCount)} />
         </div>
+        {gifts ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h3 className="font-display text-2xl text-slate-950">Gift cards and vouchers</h3>
+              <Link href="/thepamperedsoul/gift-cards" className="text-sm underline underline-offset-4">
+                Open gift cards
+              </Link>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Metric label="Gifts sold" value={formatMoney(gifts.soldCents)} />
+              <Metric label="Unredeemed balance" value={formatMoney(gifts.outstandingCents)} />
+              <Metric label="Paid with gifts" value={formatMoney(spaReport.giftRedeemedCents)} />
+              <Metric label="Complimentary issued" value={formatMoney(gifts.complimentaryCents)} />
+            </div>
+            <p className="max-w-3xl text-sm text-slate-600">
+              Collected includes the {formatMoney(spaReport.giftRedeemedCents)} paid with gifts. That money came in
+              when each gift was sold, so don’t add gifts sold to collected. Unredeemed balance is still owed to
+              guests as services.
+            </p>
+          </div>
+        ) : null}
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="rounded-3xl border border-slate-900/10 bg-white/90 p-5">
             <h3 className="font-display text-2xl">By status</h3>

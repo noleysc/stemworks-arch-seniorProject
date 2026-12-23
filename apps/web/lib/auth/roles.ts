@@ -108,6 +108,7 @@ function employeeNav(venture: VentureKey): NavItem[] {
     { href: "/thepamperedsoul/daysheet", label: "Day sheet", description: "Today’s book by therapist" },
     { href: "/thepamperedsoul/providers", label: "Therapists", description: "Provider hours" },
     { href: "/thepamperedsoul/clients", label: "Clients", description: "Spa client files" },
+    { href: "/thepamperedsoul/gift-cards", label: "Gift cards", description: "Sell, look up, and redeem" },
   ];
 }
 
@@ -117,6 +118,7 @@ function customerNav(venture: VentureKey): NavItem[] {
     return [
       { href: meta.portalHref, label: "My portal", description: "Tickets and appointments" },
       { href: "/book", label: "Book a service", description: "Spa appointment" },
+      { href: "/gift", label: "Gift cards", description: "Give a card or voucher" },
       { href: "/book?loop=1", label: "Lobby display", description: "Kiosk loop" },
     ];
   }
@@ -262,6 +264,7 @@ export function usesAppShell(pathname: string): boolean {
   if (pathname === "/login" || pathname.startsWith("/login/")) return false;
   if (pathname.startsWith("/e/")) return false;
   if (pathname === "/book" || pathname.startsWith("/book/")) return false;
+  if (pathname === "/gift") return false;
   return (
     pathname === "/platform/pricing" || pathname === "/account/pricing" || pathname === "/account/finance" ||
     pathname === "/people" ||
@@ -279,6 +282,7 @@ export function isPublicPath(pathname: string): boolean {
   if (pathname === "/login" || pathname.startsWith("/login/")) return true;
   if (pathname.startsWith("/e/")) return true;
   if (pathname === "/book" || pathname.startsWith("/book/")) return true;
+  if (pathname === "/gift") return true;
   return false;
 }
 
@@ -287,7 +291,7 @@ export function roleAllowsPath(role: AppRole, pathname: string, venture: Venture
   if (pathname === "/account/finance") return role === "owner" || role === "manager" || role === "employee";
   if (pathname === "/people") return role === "owner" || role === "manager";
   if (pathname.startsWith("/e/")) return true;
-  if (pathname === "/book" || pathname.startsWith("/book/")) {
+  if (pathname === "/book" || pathname.startsWith("/book/") || pathname === "/gift") {
     return venture === "pampered_soul" && (role === "customer" || role === "owner" || role === "manager" || role === "employee");
   }
   if (pathname === "/") return true;

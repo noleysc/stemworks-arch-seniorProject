@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { create as createQr } from "qrcode";
+import { loadStripe, type Stripe, type StripeCardElement } from "@stripe/stripe-js";
 
 import { formatTicketPrice } from "@/lib/experiences/catalog";
 import { paymentCheckoutHint } from "@/lib/experiences/payment-copy";
-import { requestErrorMessage, requestJson } from "@/lib/http";
+import { RequestError, requestErrorMessage, requestJson } from "@/lib/http";
 import { registrationDetailsSchema, SMS_REMINDER_DISCLOSURE, type RegistrationDetails } from "@/lib/experiences/checkout-input";
 import { validationMessage } from "@/lib/experiences/errors";
 import type { RegistrationQuestion } from "@/lib/experiences/registration-questions";
@@ -45,6 +46,8 @@ export function RsvpForm({
   unlockCode,
   eventRemaining,
   smsRemindersEnabled = false,
+  stripePublishableKey = "",
+  paymentMode = "demo",
 }: {
   slug: string;
   vendors: Vendor[];
@@ -55,6 +58,8 @@ export function RsvpForm({
   unlockCode?: string;
   eventRemaining?: number;
   smsRemindersEnabled?: boolean;
+  stripePublishableKey?: string;
+  paymentMode?: "stripe" | "demo" | "unavailable";
 }) {
   const router = useRouter();
   const fieldId = useId();
@@ -64,6 +69,10 @@ export function RsvpForm({
   const [details, setDetails] = useState<RegistrationDetails | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(step);
+  const stripeRef = useRef<Stripe | null>(null);
+  const cardElementRef = useRef<StripeCardElement | null>(null);
+  const paymentRequestIdRef = useRef("");
+  const [cardReady, setCardReady] = useState(paymentMode !== "stripe");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
@@ -113,6 +122,30 @@ export function RsvpForm({
       previousStep.current = step;
     }
   }, [step]);
+
+  useEffect(() => {
+    if (step !== "payment" || paymentMode !== "stripe" || !stripePublishableKey) return;
+    let active = true;
+    let card: StripeCardElement | null = null;
+    setCardReady(false);
+    void loadStripe(stripePublishableKey).then((stripe) => {
+      if (!active || !stripe) return;
+      stripeRef.current = stripe;
+      card = stripe.elements().create("card", {
+        hidePostalCode: true,
+        style: { base: { fontSize: "16px", color: "#0f172a", "::placeholder": { color: "#64748b" } } },
+      });
+      card.on("ready", () => setCardReady(true));
+      card.mount(`#${fieldId}-stripe-card`);
+      cardElementRef.current = card;
+    });
+    return () => {
+      active = false;
+      card?.destroy();
+      cardElementRef.current = null;
+      stripeRef.current = null;
+    };
+  }, [fieldId, paymentMode, step, stripePublishableKey]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,23 +224,42 @@ export function RsvpForm({
     }
     setPending(true);
     try {
+      if (!paymentRequestIdRef.current) paymentRequestIdRef.current = crypto.randomUUID();
+      let payment: Record<string, unknown> | undefined;
+      if (checkoutTotal > 0 && paymentMode === "stripe") {
+        const stripe = stripeRef.current;
+        const card = cardElementRef.current;
+        if (!stripe || !card || !cardReady) throw new Error("Secure card entry is still loading. Try again.");
+        const method = await stripe.createPaymentMethod({
+          type: "card",
+          card,
+          billing_details: {
+            name: guestDetails.fullName,
+            email: guestDetails.email,
+            phone: guestDetails.phone,
+          },
+        });
+        if (method.error || !method.paymentMethod) {
+          throw new Error(method.error?.message ?? "Check your card details and try again.");
+        }
+        payment = { paymentMethodId: method.paymentMethod.id };
+      } else if (checkoutTotal > 0 && paymentMode === "demo") {
+        payment = {
+          cardholderName: String(formData.get("cardholderName") ?? ""),
+          cardNumber: String(formData.get("cardNumber") ?? ""),
+          expMonth: Number(formData.get("expMonth") ?? 0),
+          expYear: Number(formData.get("expYear") ?? 0),
+          cvc: String(formData.get("cvc") ?? ""),
+        };
+      } else if (checkoutTotal > 0) throw new Error("Card payments are not configured for this checkout. Contact the organizer for help.");
       const payload = await requestJson<NonNullable<typeof receipt>>(`/api/experiences/events/${slug}/rsvp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...guestDetails,
           expectedTotalCents: checkoutTotal,
-          ...(checkoutTotal > 0
-            ? {
-                payment: {
-                  cardholderName: String(formData.get("cardholderName") ?? ""),
-                  cardNumber: String(formData.get("cardNumber") ?? ""),
-                  expMonth: Number(formData.get("expMonth") ?? 0),
-                  expYear: Number(formData.get("expYear") ?? 0),
-                  cvc: String(formData.get("cvc") ?? ""),
-                },
-              }
-            : {}),
+          paymentRequestId: checkoutTotal > 0 ? paymentRequestIdRef.current : undefined,
+          payment,
         }),
       }, totalCents > 0
         ? "We couldn’t complete your ticket purchase. Check your payment status or contact the organizer before trying again."
@@ -225,6 +277,9 @@ export function RsvpForm({
       });
       router.refresh();
     } catch (err) {
+      const uncertainProviderResult = err instanceof TypeError ||
+        (err instanceof RequestError && err.status >= 500);
+      if (!uncertainProviderResult) paymentRequestIdRef.current = "";
       setError(requestErrorMessage(err, "We couldn’t confirm your tickets. Contact the organizer for help.", totalCents > 0));
     } finally {
       setPending(false);
@@ -413,21 +468,37 @@ export function RsvpForm({
         </div>
         <fieldset disabled={pending} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <legend className="px-1 text-sm font-medium text-slate-900">Payment</legend>
-          <p className="text-sm text-slate-600">{paymentCheckoutHint(waitsForApproval)}</p>
-          <Field label="Name on card" name="cardholderName" required autoComplete="cc-name" />
-          <Field
-            label="Card number"
-            name="cardNumber"
-            required
-            autoComplete="cc-number"
-            inputMode="numeric"
-            placeholder="4242 4242 4242 4242"
-          />
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Exp month" name="expMonth" required inputMode="numeric" placeholder="12" />
-            <Field label="Exp year" name="expYear" required inputMode="numeric" placeholder="2030" />
-            <Field label="CVC" name="cvc" required inputMode="numeric" placeholder="123" autoComplete="cc-csc" />
-          </div>
+          <p className="text-sm text-slate-600">
+            {paymentCheckoutHint(waitsForApproval, paymentMode, stripePublishableKey)}
+          </p>
+          {paymentMode === "stripe" ? (
+            <div>
+              <span className="mb-1 block text-sm text-slate-600">Card details</span>
+              <div id={`${fieldId}-stripe-card`} className="min-h-10 rounded-2xl border border-slate-300 bg-white px-3 py-3" />
+              {!cardReady ? <p className="mt-2 text-xs text-slate-500">Loading secure card entry…</p> : null}
+            </div>
+          ) : paymentMode === "demo" ? (
+            <>
+              <Field label="Name on card" name="cardholderName" required autoComplete="cc-name" />
+              <Field
+                label="Card number"
+                name="cardNumber"
+                required
+                autoComplete="cc-number"
+                inputMode="numeric"
+                placeholder="4242 4242 4242 4242"
+              />
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Exp month" name="expMonth" required inputMode="numeric" placeholder="12" />
+                <Field label="Exp year" name="expYear" required inputMode="numeric" placeholder="2030" />
+                <Field label="CVC" name="cvc" required inputMode="numeric" placeholder="123" autoComplete="cc-csc" />
+              </div>
+            </>
+          ) : (
+            <p role="alert" className="text-sm text-red-700">
+              Card payments are temporarily unavailable. Contact the organizer for help.
+            </p>
+          )}
         </fieldset>
         <button type="button" disabled={pending} onClick={() => { setError(null); setStep("details"); }}
           className="w-full rounded-full border border-slate-300 px-5 py-3 text-sm font-medium disabled:opacity-60">
@@ -439,7 +510,8 @@ export function RsvpForm({
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       <button
         type="submit"
-        disabled={!ready || pending || !selected || !ticketLimit(selected)}
+        disabled={!ready || pending || !selected || !ticketLimit(selected) ||
+          (step === "payment" && totalCents > 0 && paymentMode === "unavailable")}
         className="w-full rounded-full bg-[color:var(--ps-button,#0f172a)] px-5 py-3 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-60"
       >
         {pending

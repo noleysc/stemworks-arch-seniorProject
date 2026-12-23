@@ -21,6 +21,11 @@ export function validationMessage(error: ZodError): string {
   const field = String(issue.path.at(-1) ?? "");
   const messages: Record<string, string> = {
     email: "Enter a valid email address.", clientEmail: "Enter a valid email address.", guestEmail: "Enter a valid guest email address.",
+    purchaserEmail: "Enter a valid email address for yourself.", recipientEmail: "Enter a valid email address for the recipient, or leave it blank.",
+    amountCents: "Enter a gift amount between the smallest and largest gift card value.",
+    paymentMethodId: "Check your card details and try again.", paymentRequestId: "Refresh the page and start the purchase again.",
+    expiresOn: "Choose a valid expiry date.", reason: "Give a short reason (3 to 300 characters).",
+    giftCode: "Check the gift code and try again.",
     phone: "Enter a valid phone number.", clientPhone: "Enter a valid phone number.",
     cardholderName: "Enter the name shown on your card (2–120 characters).",
     cardNumber: "Enter a valid card number.",
@@ -41,6 +46,7 @@ export function validationMessage(error: ZodError): string {
     capacity: "event capacity", hostDisplayName: "host name", label: "ticket name", description: "ticket description",
     price: "ticket price", quantityAvailable: "ticket quantity", displayName: "business name", roleLabel: "business role",
     fullName: "name", clientName: "name", guestNote: "guest-wall note", notes: "note", lastInteraction: "follow-up note",
+    purchaserName: "name", recipientName: "recipient name", message: "gift message",
     detail: "itinerary description", placeLabel: "itinerary location", emoji: "itinerary symbol",
     brandName: "brand name", tagline: "tagline", bookingHeadline: "booking headline", bookingIntro: "booking intro",
   };

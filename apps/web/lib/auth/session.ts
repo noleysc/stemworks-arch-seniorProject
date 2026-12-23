@@ -36,6 +36,7 @@ export type DemoSessionState = {
   role: AppRole;
   staffEmail?: string;
   staffId?: string;
+  sessionVersion?: number;
 };
 
 export type DemoSession = DemoSessionState & {
@@ -80,10 +81,19 @@ function parseStaffSession(raw: string): DemoSessionState {
   }
   if (difference !== 0) return anonymousSession();
 
-  const { email, expires, activeVenture, staffId, role, appOwner } = JSON.parse(payload);
+  const { email, expires, activeVenture, staffId, sessionVersion, role, appOwner } = JSON.parse(payload);
   if (typeof email !== "string" || typeof expires !== "number" || expires <= Date.now()) return anonymousSession();
-  if (typeof staffId === "string" && isAppRole(role) && isVentureKey(activeVenture)) {
-    return { signedIn: true, appOwner: appOwner === true, activeVenture, role, staffEmail: email, staffId };
+  if (typeof staffId === "string") {
+    if (typeof sessionVersion === "number" && Number.isSafeInteger(sessionVersion) &&
+        sessionVersion > 0 && isAppRole(role) && isVentureKey(activeVenture)) {
+      return {
+        signedIn: true, appOwner: appOwner === true, activeVenture, role,
+        staffEmail: email, staffId, sessionVersion,
+      };
+    }
+    // Managed-account cookies cannot fall back to environment memberships,
+    // because that would let pre-version cookies bypass revocation.
+    return anonymousSession();
   }
   const membership = membershipForEmail(email);
   if (!membership) return anonymousSession();
@@ -96,7 +106,8 @@ export async function validateStaffSession(state: DemoSessionState): Promise<Dem
   if (!state.staffEmail) return state;
   const access = await managedAccountAccess(state.staffEmail, state.staffId);
   if (!access) return state.staffId ? anonymousSession() : state;
-  return access.status === "active" && state.staffId && access.auth_id === state.staffId
+  return access.status === "active" && state.staffId && access.auth_id === state.staffId &&
+    state.sessionVersion === access.session_version
     ? state : anonymousSession();
 }
 
@@ -187,6 +198,7 @@ export function sessionCookieOptions(state: DemoSessionState) {
       expires: Date.now() + STAFF_SESSION_MAX_AGE * 1000,
       activeVenture: state.activeVenture,
       staffId: state.staffId,
+      sessionVersion: state.sessionVersion,
       role: state.role,
       appOwner: state.appOwner,
     });

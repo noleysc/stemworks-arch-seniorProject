@@ -43,6 +43,7 @@ model Venture {
   appointments ServiceAppointment[]
   spaProviders SpaProvider[]
   appearance VentureAppearance?
+  giftCards GiftCard[]
 
   @@unique([tenantId, key])
   @@unique([tenantId, prefixCode])
@@ -356,6 +357,8 @@ model ServiceAppointment {
   paymentStatus      String        @default("unpaid")
   depositCents       Int           @default(0)
   amountPaidCents    Int           @default(0)
+  /// Part of amountPaidCents that came from gift cards or vouchers, not new money.
+  giftAppliedCents   Int           @default(0)
   paymentRef         String?
   paymentBrand       String?
   paymentLast4       String?
@@ -372,11 +375,82 @@ model ServiceAppointment {
   cancelledAt        DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
+  giftEntries        GiftCardEntry[]
 
   @@index([ventureId, appointmentOn])
   @@index([appointmentOn, status])
   @@index([ventureId, paymentStatus])
   @@index([clientEmail])
+}
+
+/// Spa gift card (stored value) or gift voucher (one named service, used once).
+model GiftCard {
+  id               String    @id @default(cuid())
+  ventureId        String
+  venture          Venture   @relation(fields: [ventureId], references: [id])
+  /// card | voucher
+  kind             String    @default("card")
+  /// SHA-256 of the redemption code. The code itself is shown once and never stored.
+  codeHash         String?   @unique
+  codeLast4        String?
+  initialCents     Int
+  balanceCents     Int
+  /// Voucher only: the spa service it is good for.
+  serviceKey       String?
+  serviceTitle     String?
+  /// payment_processing | active | redeemed | void | payment_failed
+  status           String    @default("active")
+  /// online | desk | complimentary
+  source           String    @default("online")
+  purchaserName    String
+  purchaserEmail   String?
+  recipientName    String
+  recipientEmail   String?
+  message          String?
+  amountPaidCents  Int       @default(0)
+  refundedCents    Int       @default(0)
+  paymentRef       String?
+  paymentBrand     String?
+  paymentLast4     String?
+  paymentRequestId String?   @unique
+  /// Business date (YYYY-MM-DD). Only complimentary gifts may expire; paid gifts never do.
+  expiresOn        String?
+  issuedBy         String?
+  issuedAt         DateTime?
+  emailedAt        DateTime?
+  voidedAt         DateTime?
+  voidReason       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  entries          GiftCardEntry[]
+
+  @@index([ventureId, status, createdAt])
+  @@index([ventureId, recipientEmail])
+  @@index([ventureId, purchaserEmail])
+}
+
+/// Append-only gift ledger. GiftCard.balanceCents always equals the sum of its entries.
+model GiftCardEntry {
+  id                String              @id @default(cuid())
+  giftCardId        String
+  giftCard          GiftCard            @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
+  /// issue | redeem | restore | void | refund | convert | code_replaced
+  kind              String
+  /// Signed change to the balance in cents.
+  amountCents       Int
+  balanceAfterCents Int
+  /// Cents credited to the appointment. Differs from amountCents when a voucher covers a changed menu price.
+  appliedCents      Int                 @default(0)
+  appointmentId     String?
+  appointment       ServiceAppointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  /// Restore entries name the redemption they undo; unique so it is returned at most once.
+  reversesEntryId   String?             @unique
+  note              String?
+  actor             String?
+  createdAt         DateTime            @default(now())
+
+  @@index([giftCardId, createdAt])
+  @@index([appointmentId])
 }
 
 model DashboardTodo {

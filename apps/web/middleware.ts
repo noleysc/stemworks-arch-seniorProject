@@ -31,7 +31,8 @@ function isPublicApi(pathname: string, method: string) {
     "/api/experiences/availability", "/api/experiences/appearance", "/api/experiences/appointments/lookup",
   ].includes(pathname)) return true;
   if (method === "POST") {
-    return pathname === "/api/experiences/appointments" || /^\/api\/experiences\/events\/[^/]+\/(?:quote|rsvp)$/.test(pathname);
+    return pathname === "/api/experiences/appointments" || /^\/api\/experiences\/events\/[^/]+\/(?:quote|rsvp)$/.test(pathname) ||
+      pathname === "/api/experiences/gift-cards/purchase" || pathname === "/api/experiences/gift-cards/balance";
   }
   return method === "PATCH" && /^\/api\/experiences\/appointments\/[^/]+$/.test(pathname);
 }

@@ -109,7 +109,7 @@ test("staff-only desks require a valid signed session and leave guest checkout p
   assert.equal(parseSessionCookie(cookie.value).signedIn, false);
 });
 
-test("a managed desk session stops working as soon as its live membership is revoked", async (context) => {
+test("managed desk sessions require a current version and an active membership", async (context) => {
   const id = "2076618c-61c7-4b77-95dd-145829ee2301";
   const env = process.env;
   process.env = {
@@ -117,16 +117,29 @@ test("a managed desk session stops working as soon as its live membership is rev
     NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example.com", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
   };
   let status = "active";
-  context.mock.method(globalThis, "fetch", async () => Response.json([{ auth_id: id, status }]));
+  let liveSessionVersion = 1;
+  context.mock.method(globalThis, "fetch", async () =>
+    Response.json([{ auth_id: id, status, session_version: liveSessionVersion }]));
   try {
-    const cookie = sessionCookieOptions({
-      signedIn: true, appOwner: false, role: "manager", activeVenture: "diaz_ventures",
-      staffEmail: "manager@example.com", staffId: id,
-    });
-    const headers = { cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}` };
-    assert.equal((await middleware(new NextRequest("http://localhost/api/jade/orders", { headers }))).headers.get("x-middleware-next"), "1");
+    const sessionHeaders = (sessionVersion: number) => {
+      const cookie = sessionCookieOptions({
+        signedIn: true, appOwner: false, role: "manager", activeVenture: "diaz_ventures",
+        staffEmail: "manager@example.com", staffId: id, sessionVersion,
+      });
+      return { cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}` };
+    };
+
+    const ordersUrl = "http://localhost/api/jade/orders";
+    const originalHeaders = sessionHeaders(liveSessionVersion);
+    assert.equal((await middleware(new NextRequest(ordersUrl, { headers: originalHeaders }))).headers.get("x-middleware-next"), "1");
+
+    liveSessionVersion += 1;
+    assert.equal((await middleware(new NextRequest(ordersUrl, { headers: originalHeaders }))).status, 401);
+    const headers = sessionHeaders(liveSessionVersion);
+    assert.equal((await middleware(new NextRequest(ordersUrl, { headers }))).headers.get("x-middleware-next"), "1");
+
     status = "revoked";
-    assert.equal((await middleware(new NextRequest("http://localhost/api/jade/orders", { headers }))).status, 401);
+    assert.equal((await middleware(new NextRequest(ordersUrl, { headers }))).status, 401);
     assert.equal((await middleware(new NextRequest("http://localhost/jade", { headers }))).headers.get("location"), "http://localhost/login?logout=1");
   } finally {
     process.env = env;

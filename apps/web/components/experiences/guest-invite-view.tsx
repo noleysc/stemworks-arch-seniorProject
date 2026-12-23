@@ -10,6 +10,8 @@ import { formatTicketPrice, ticketPriceSummary } from "@/lib/experiences/catalog
 import type { ExperienceEventRecord, GuestWallEntry } from "@/lib/experiences/events";
 import { formatDuration, formatMenuPrice, THROUGHOUT_LABEL } from "@/lib/experiences/spa-menu";
 import { emailConfig, smsConfig } from "@/lib/experiences/messaging-config";
+import { eventStripeKey, eventStripePublishableKey } from "@/lib/experiences/event-scope";
+import { requireStripeForHostedCharges } from "@/lib/runtime-env";
 import { saleStatus } from "@/lib/experiences/ticket-availability";
 import { EVENT_TIME_ZONE } from "@/lib/experiences/event-time";
 
@@ -29,6 +31,10 @@ type GuestInviteViewProps = {
 export function GuestInviteView({
   event, wall, appearance, preview = false, referralSource, unlockCode, showUnlock, invalidUnlock,
 }: GuestInviteViewProps) {
+  const stripeSecretConfigured = Boolean(eventStripeKey(event.desk));
+  const stripePublishableKey = eventStripePublishableKey(event.desk);
+  const paymentMode = stripeSecretConfigured && stripePublishableKey
+    ? "stripe" : !stripeSecretConfigured && !requireStripeForHostedCharges() ? "demo" : "unavailable";
   const priceSummary = ticketPriceSummary(
     event.tiers.length > 0 ? event.tiers.map((tier) => tier.priceCents) : showUnlock ? [] : [event.ticketPriceCents],
   );
@@ -242,6 +248,8 @@ export function GuestInviteView({
           ) : null}
           {checkoutEnabled && event.tiers.some((tier) => tier.isActive) ? (
           <RsvpForm
+            paymentMode={paymentMode}
+            stripePublishableKey={stripePublishableKey}
             unlockCode={unlockCode}
             referralSource={referralSource}
             questions={event.registrationQuestions}

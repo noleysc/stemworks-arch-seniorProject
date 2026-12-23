@@ -31,6 +31,8 @@ export type ServiceAppointmentRecord = {
   paymentStatus: PaymentStatus | string;
   depositCents: number;
   amountPaidCents: number;
+  /** Part of amountPaidCents paid with gift cards or vouchers. */
+  giftAppliedCents: number;
   paymentRef: string | null;
   paymentBrand: string | null;
   paymentLast4: string | null;
@@ -67,6 +69,8 @@ export type SpaAppointmentReport = {
   byPaymentStatus: Record<string, number>;
   bookedRevenueCents: number;
   collectedCents: number;
+  /** Part of collectedCents paid with gift cards or vouchers; that money was taken when the gift was sold. */
+  giftRedeemedCents: number;
   outstandingCents: number;
   completedCount: number;
   noShowCount: number;

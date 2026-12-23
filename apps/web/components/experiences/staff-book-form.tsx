@@ -65,7 +65,8 @@ export function StaffBookForm({ providerNames = [] }: { providerNames?: string[]
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setPending(true);
     setError(null);
     setOk(null);
@@ -92,7 +93,7 @@ export function StaffBookForm({ providerNames = [] }: { providerNames?: string[]
         "We couldn’t book that appointment. Check the time and try again.",
       );
       setOk(`Booked ${payload.appointment.confirmationCode ?? "appointment"}.`);
-      event.currentTarget.reset();
+      formElement.reset();
       router.refresh();
     } catch (err) {
       setError(requestErrorMessage(err, "We couldn’t book that appointment. Check the time and try again."));

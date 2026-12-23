@@ -262,4 +262,11 @@ export function bookableSpaServicesForDate(appointmentOn: string | null | undefi
   });
 }
 
+/** Priced services bookable on any day; day-locked specials would make a voucher hard to use. */
+export function giftableSpaServices(): SpaService[] {
+  const week = ["2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10"];
+  return SPA_SERVICES.filter((service) =>
+    Boolean(service.menuPriceCents) && week.every((day) => isSpaServiceAllowedOnDate(service.key, day)));
+}
+
 export const THROUGHOUT_LABEL = "Throughout";
