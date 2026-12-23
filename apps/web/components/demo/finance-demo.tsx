@@ -8,9 +8,16 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { DemoAccountingPayment, DemoInvoice, DemoJournalEntry, DemoJournalLine, DemoLedgerAccount } from "@/generated/demo-client";
 import { requestErrorMessage, requestJson } from "@/lib/http";
 import type { financialReport } from "@/lib/demo/financial-reports";
+import { describeEvent, type ReviewEvent } from "@/lib/demo/finance-events-view";
+import { documentEvent, paymentEvent } from "@/lib/demo/finance-forms";
 import { accountTypes, financeRoles } from "@/lib/demo/finance-input";
 import { button, Field, input, money, panel, postJson, primary, today } from "./demo-ui";
+import { BankWorkspace, type BankWorkspaceData } from "./finance-bank-workspace";
+import { DollarField, readCents } from "./finance-amount-field";
+import { CashFlowChart, ProfitabilityChart, ProfitLossChart } from "./finance-overview-charts";
+import { JournalHistoryTable } from "./finance-journal-history";
 import { OpeningForm, JournalForm } from "./finance-journal-form";
+import { FinanceRecordsTable } from "./finance-records-table";
 
 const base = "/api/v1/financial";
 type Report = Awaited<ReturnType<typeof financialReport>>;
@@ -22,16 +29,12 @@ type Access = { actor: string; demoPersonas: boolean; grants: { email: string; r
 type Serialized<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] };
 type Entry = Serialized<DemoJournalEntry> & { lines: DemoJournalLine[]; reversal: { id: string }[] };
 type Payment = Serialized<DemoAccountingPayment>;
-type Document = Serialized<DemoInvoice> & { outstandingCents: number };
-type BankData = {
-  items: { id: string; state: string; date: string; description: string; amountCents: number; status: string; confirmed: boolean;
-    candidates: { id: string; reference: string; date: string }[] }[];
-  statements: { endingDate: string; endingCents: number }[];
-};
-type Statement = { differenceCents: number; ledgerCents: number; timingCents: number; adjustedLedgerCents: number; unmatchedBankItems: number };
+type Document = Serialized<DemoInvoice> & { outstandingCents: number; lines: { description: string }[] };
+// The reconciliation endpoint returns each bank item with its reference fields; see lib/demo/reconciliation.ts bankOverview.
+type BankData = BankWorkspaceData;
 type Workspace = {
   overview: Overview; accounts: DemoLedgerAccount[]; entries: Entry[]; documents: Document[]; payments: Payment[];
-  events: { eventId: string; status: string; eventType: string; error: string | null }[];
+  events: ReviewEvent[];
   periods: { month: string; status: string }[]; bank: BankData;
   audit: { id: string; action: string; target: string; actor: string; createdAt: string }[];
 };
@@ -139,7 +142,7 @@ export function FinanceDemo({ accountOwner }: { accountOwner: boolean }) {
           {tab === "Overview" && <ReportPanel data={data} basis={basis} range={range} setBasis={setBasis} setRange={setRange} />}
           {tab === "Transactions" && <Transactions data={data} action={action} readonly={readonly} admin={admin} />}
           {tab === "Journal" && <Journal data={data} action={action} readonly={readonly} admin={admin} />}
-          {tab === "Bank" && <Bank data={data.bank} admin={admin} action={action} />}
+          {tab === "Bank" && <BankWorkspace data={data.bank} admin={admin} action={action} />}
           {tab === "Settings" && <Settings data={data} admin={admin} action={action} />}
         </fieldset>
       </>}
@@ -169,12 +172,17 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
 }) {
   const report = data.overview.report;
   const [metric, setMetric] = useState("");
-  const metrics = [
-    ["Gross revenue", report.grossRevenueCents, "revenue"], ["Net revenue", report.netRevenueCents, "revenue"],
-    ["Expenses", report.expensesCents, "expense"], ["COGS", report.cogsCents, "cogs"],
-    ["Gross profit", report.grossProfitCents, "profit"], ["Net income", report.netIncomeCents, "profit"],
-    ["Ledger cash", report.ledgerCashCents, "cash"], ["Receivables", report.receivablesCents, "invoice"],
-    ["Payables", report.payablesCents, "bill"],
+  // Same nine metrics and drill-down keys as before, grouped by what they measure.
+  const metricGroups = [
+    { title: "Profit and loss", note: `${report.query.basis === "cash" ? "Cash" : "Accrual"} basis · selected period`, items: [
+      ["Gross revenue", report.grossRevenueCents, "revenue"], ["Net revenue", report.netRevenueCents, "revenue"],
+      ["COGS", report.cogsCents, "cogs"], ["Gross profit", report.grossProfitCents, "profit"],
+      ["Expenses", report.expensesCents, "expense"], ["Net income", report.netIncomeCents, "profit"],
+    ] },
+    { title: "Cash and open balances", note: "As of the through date", items: [
+      ["Ledger cash", report.ledgerCashCents, "cash"], ["Receivables", report.receivablesCents, "invoice"],
+      ["Payables", report.payablesCents, "bill"],
+    ] },
   ] as const;
   const codes = new Set(report.rows.filter((row) => metric === "profit" ? ["revenue", "expense", "cogs"].includes(row.type)
     : metric === "cash" ? row.code === "1000" : row.type === metric).map((row) => row.code));
@@ -192,11 +200,17 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
         <button className={`${button} self-end`}>Show report</button>
       </form>
       <p className="text-sm">Posted actuals · {report.query.basis} basis · {data.overview.pendingEvents} awaiting approval. Reconciled cash: {report.reconciledCashCents === null ? "No statement reconciled" : `${money(report.reconciledCashCents)} as of ${report.reconciledAsOf}`}.</p>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {metrics.map(([label, amount, key]) => <button type="button" key={label} className="rounded-xl border p-3 text-left hover:bg-stone-50" onClick={() => setMetric(key)}>
-          <span className="block text-sm">{label}</span><strong className="text-lg">{money(amount)}</strong>
-        </button>)}
-      </div>
+      {metricGroups.map((group) => <div key={group.title} className="space-y-2">
+        <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">{group.title}<span className="text-xs font-normal text-stone-500">{group.note}</span></h3>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {group.items.map(([label, amount, key]) => <button type="button" key={label} aria-pressed={metric === key}
+            className={`rounded-xl border p-3 text-left hover:bg-stone-50 ${metric === key ? "border-stone-900" : ""}`} onClick={() => setMetric(key)}>
+            <span className="block text-sm text-stone-600">{label}</span>
+            <strong className={`text-lg ${amount < 0 ? "text-red-700" : ""}`}>{money(amount)}</strong>
+            {amount < 0 && (label === "Net income" || label === "Gross profit") && <span className="block text-xs text-red-700">Loss</span>}
+          </button>)}
+        </div>
+      </div>)}
       <p className="text-sm">Gross margin: {report.grossMarginBasisPoints === null ? "N/A" : `${report.grossMarginBasisPoints / 100}%`} · Net margin: {report.netMarginBasisPoints === null ? "N/A" : `${report.netMarginBasisPoints / 100}%`}</p>
       {metric && <div className="max-h-72 overflow-auto border-t pt-2 text-sm" aria-live="polite">
         <h3 className="font-semibold">Underlying {metric} records</h3>
@@ -206,6 +220,11 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
           : report.drilldown.filter((row) => (metric === "cash" || row.withinPeriod) && row.lines.some((line) => codes.has(line.accountCode)))
             .map((row) => <p key={row.id}>#{row.number} · {row.date} · {row.description} · {row.lines.filter((line) => codes.has(line.accountCode)).map((line) => `${line.accountCode}: ${money(line.debitCents - line.creditCents)}`).join(", ")}</p>)}
       </div>}
+    </section>
+    <section aria-label="Financial charts" className="grid gap-5 lg:grid-cols-2">
+      <ProfitLossChart report={report} />
+      <ProfitabilityChart report={report} />
+      <div className="lg:col-span-2"><CashFlowChart report={report} /></div>
     </section>
     <section className={panel}>
       <h2 className="text-lg font-semibold">Balance sheet and cash flow</h2>
@@ -219,10 +238,6 @@ function ReportPanel({ data, basis, range, setBasis, setRange }: {
   </>;
 }
 
-function eventPayload(eventType: string, details: object, eventId = crypto.randomUUID()) {
-  return { eventId, eventType, currency: "USD", sourceModule: "demo-operations", ...details };
-}
-
 function Transactions({ data, action, readonly, admin }: { data: Workspace; action: FormAction; readonly: boolean; admin: boolean }) {
   const [kind, setKind] = useState("invoice");
   const [paymentKind, setPaymentKind] = useState("payment.completed");
@@ -231,12 +246,9 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
       <h2 className="text-lg font-semibold">Issue an invoice or enter a bill</h2>
       <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
         const values = formValues(event);
-        void action("events", eventPayload(kind === "invoice" ? "invoice.created" : "bill.created", {
-          document: {
-            kind, reference: values.reference, party: values.party, issueDate: values.issueDate, dueDate: values.dueDate,
-            items: [{ description: values.description, amountCents: Number(values.amountCents) }],
-          },
-        }));
+        const amountCents = readCents(event);
+        if (amountCents === null) return;
+        void action("events", documentEvent(kind, values, amountCents));
       }}>
         <Field label="Document type"><select className={input} value={kind} onChange={(e) => setKind(e.target.value)}><option value="invoice">Customer invoice</option><option value="bill">Vendor bill</option></select></Field>
         <Field label="Reference"><input className={input} name="reference" required /></Field>
@@ -244,17 +256,16 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
         <Field label="Issue date"><input className={input} name="issueDate" type="date" defaultValue={today()} required /></Field>
         <Field label="Due date"><input className={input} name="dueDate" type="date" defaultValue={today()} required /></Field>
         <Field label="Line description"><input className={input} name="description" required /></Field>
-        <CentsField label="Amount (cents)" /><button className={`${primary} self-end`}>{admin ? "Post document" : "Submit for approval"}</button>
+        <DollarField /><button className={`${primary} self-end`}>{admin ? "Post document" : "Submit for approval"}</button>
       </form>
     </section>}
     {!readonly && <section className={panel}>
       <h2 className="text-lg font-semibold">Record payment, expense, or refund</h2>
       <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
         const values = formValues(event);
-        void action("events", eventPayload(paymentKind, { payment: {
-          reference: values.reference, date: values.date, amountCents: Number(values.amountCents),
-          invoiceId: values.invoiceId || undefined, originalRef: values.originalRef || undefined,
-        } }, values.eventId || undefined));
+        const amountCents = readCents(event);
+        if (amountCents === null) return;
+        void action("events", paymentEvent(paymentKind, values, amountCents));
       }}>
         <Field label="Event type"><select className={input} value={paymentKind} onChange={(e) => setPaymentKind(e.target.value)}>
           <option value="payment.completed">Customer payment</option><option value="invoice.paid">Invoice paid (same payment)</option>
@@ -274,31 +285,46 @@ function Transactions({ data, action, readonly, admin }: { data: Workspace; acti
           </select>
         </Field>}
         <Field label="Payment date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <CentsField label="Amount (cents)" /><Field label="Event identifier (optional)"><input className={input} name="eventId" placeholder="For replay testing" /></Field>
+        <DollarField /><Field label="Event identifier (optional)"><input className={input} name="eventId" placeholder="For replay testing" /></Field>
         <button className={`${primary} self-end`}>{admin ? "Record event" : "Submit for approval"}</button>
       </form>
     </section>}
     <section className={panel}>
       <h2 className="text-lg font-semibold">Receivables, payables and payments</h2>
-      {!data.documents.length && <p>No invoices or bills yet.</p>}
-      {data.documents.map((doc) => <p key={doc.id} className="text-sm">{doc.kind} {doc.reference} · {doc.party} · {money(doc.amountCents)} total · {money(doc.outstandingCents)} remaining</p>)}
-      {data.payments.map((payment) => <p key={payment.id} className="text-sm">{payment.date.slice(0, 10)} · {payment.kind} · {payment.reference} · {money(payment.amountCents)}</p>)}
+      <FinanceRecordsTable documents={data.documents} payments={data.payments} />
     </section>
     {admin && <section className={panel}>
       <h2 className="text-lg font-semibold">Review and retry financial events</h2>
       {!data.events.length && <p>No events awaiting review.</p>}
-      {data.events.map((event) => <div key={event.eventId} className="flex flex-wrap items-center gap-2 text-sm">
-        <span>{event.eventType} · {event.eventId} · {event.status}{event.error ? `: ${event.error}` : ""}</span>
-        <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId })}>{event.status === "failed" ? "Retry" : "Approve"}</button>
-        <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId, reject: true })}>Reject</button>
-      </div>)}
+      {data.events.map((event) => <ReviewEventRow key={event.eventId} event={event} action={action} />)}
     </section>}
   </>;
 }
 
-function CentsField({ label, signed = false, name = "amountCents" }: { label: string; signed?: boolean; name?: string }) {
-  return <Field label={label}><input className={input} name={name} type="number" min={signed ? -100000000 : 1} max={100000000} required /></Field>;
+/** One event awaiting review, described from its stored payload; the buttons send the same review requests as before. */
+function ReviewEventRow({ event, action }: { event: ReviewEvent; action: FormAction }) {
+  const view = describeEvent(event);
+  const unavailable = <span className="text-stone-400">Not available</span>;
+  return <div className="space-y-2 rounded-xl border border-stone-200 p-3 text-sm">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <p className="font-semibold">{view.typeLabel}{view.detail && <span className="font-normal text-stone-600"> · {view.detail}</span>}</p>
+      <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${event.status === "failed" ? "border-red-200 bg-red-50 text-red-700" : "border-amber-200 bg-amber-50 text-amber-800"}`}>{view.statusLabel}</span>
+    </div>
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-4 gap-y-1">
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Reference</dt><dd className="break-words font-medium">{view.reference ?? unavailable}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Amount</dt><dd className="whitespace-nowrap font-medium">{view.amountCents === null ? unavailable : money(view.amountCents)}</dd></div>
+      <div className="min-w-0"><dt className="text-xs text-stone-500">Date</dt><dd className="whitespace-nowrap">{view.date ?? unavailable}</dd></div>
+    </dl>
+    {view.error && <p className="text-xs text-red-700">{view.error}</p>}
+    <p className="break-all text-xs text-stone-500">Event ID {view.eventId}</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId })}>{event.status === "failed" ? "Retry" : "Approve"}</button>
+      <button type="button" className={button} onClick={() => void action("events/review", { eventId: event.eventId, reject: true })}>Reject</button>
+    </div>
+  </div>;
 }
+
+const journalPaths = { submit: "submit", post: "post", reject: "reject", reverse: "reverse" } as const;
 
 function Journal({ data, action, readonly, admin }: { data: Workspace; action: FormAction; readonly: boolean; admin: boolean }) {
   const [reversalDate, setReversalDate] = useState(today);
@@ -308,67 +334,8 @@ function Journal({ data, action, readonly, admin }: { data: Workspace; action: F
       <div className="flex flex-wrap justify-between gap-2"><h2 className="text-lg font-semibold">Journal history</h2>
         <button type="button" className={button} onClick={() => exportLedger(data.entries)}>Export posted ledger CSV</button></div>
       {admin && <Field label="Reversal posting date"><input className={input} type="date" value={reversalDate} onChange={(e) => setReversalDate(e.target.value)} /></Field>}
-      {!data.entries.length && <p>No journal entries yet.</p>}
-      {data.entries.map((entry) => <details className="border-t py-2 text-sm" key={entry.id}>
-        <summary className="cursor-pointer">#{entry.number} · {entry.postingDate.slice(0, 10)} · {entry.description} · {entry.status}{entry.reversal.length ? " (reversed)" : ""}</summary>
-        {entry.lines.map((line) => <p key={line.id} className="mt-1">{line.accountCode} · Debit {money(line.debitCents)} · Credit {money(line.creditCents)}</p>)}
-        <div className="mt-2 flex flex-wrap gap-2">
-          {!readonly && entry.status === "draft" && <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/submit`, {})}>Submit</button>}
-          {admin && ["draft", "pending_approval"].includes(entry.status) && <>
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/post`, {})}>Approve and post</button>
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/reject`, {})}>Reject</button>
-          </>}
-          {admin && entry.status === "posted" && entry.source === "manual" && !entry.reversal.length &&
-            <button type="button" className={button} onClick={() => void action(`journal-entries/${entry.id}/reverse`, { date: reversalDate })}>Post linked reversal</button>}
-        </div>
-      </details>)}
-    </section>
-  </>;
-}
-
-function Bank({ data, action, admin }: { data: BankData; action: FormAction; admin: boolean }) {
-  const [statement, setStatement] = useState<Statement>();
-  const [statementError, setStatementError] = useState("");
-  return <>
-    {admin && <section className={panel}>
-      <h2 className="text-lg font-semibold">Import a simulated bank transaction</h2>
-      <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => {
-        const values = formValues(event);
-        void action("reconciliation/import", { ...values, paymentRef: values.paymentRef || undefined, amountCents: Number(values.amountCents) });
-      }}>
-        <Field label="Bank reference"><input className={input} name="reference" required /></Field>
-        <Field label="Common payment reference"><input className={input} name="paymentRef" /></Field>
-        <Field label="Bank date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <Field label="Description"><input className={input} name="description" required /></Field>
-        <CentsField label="Amount (signed cents)" signed />
-        <Field label="Bank status"><select className={input} name="status"><option value="posted">Posted</option><option value="pending">Pending</option></select></Field>
-        <button className={primary}>Import simulated activity</button>
-      </form>
-    </section>}
-    <section className={panel}>
-      <h2 className="text-lg font-semibold">Bank reconciliation</h2>
-      {!data.items.length && <p>No imported bank activity yet.</p>}
-      {data.items.map((item) => <div key={item.id} className="space-y-2 border-t py-2 text-sm">
-        <p>{item.date.slice(0, 10)} · {item.description} · {money(item.amountCents)} · {item.confirmed ? "Confirmed match" : item.status === "pending" ? "Pending bank activity" : item.state}</p>
-        {admin && !item.confirmed && item.candidates.map((candidate) => <button className={button} type="button" key={candidate.id} onClick={() =>
-          void action("reconciliation/match", { itemId: item.id, paymentId: candidate.id })}>Confirm {candidate.reference}</button>)}
-      </div>)}
-      <form className="grid gap-2 border-t pt-4 sm:grid-cols-3" onSubmit={async (event) => {
-        const confirm = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "confirm";
-        const values = formValues(event);
-        const payload = { date: values.date, endingCents: Number(values.endingCents), confirm };
-        if (confirm) { await action("reconciliation/statement", payload); return; }
-        setStatementError("");
-        try { setStatement(await postJson<Statement>(`${base}/reconciliation/statement`, payload)); }
-        catch (error) { setStatementError(requestErrorMessage(error, "Could not preview statement.")); }
-      }}>
-        <Field label="Statement ending date"><input className={input} name="date" type="date" defaultValue={today()} required /></Field>
-        <CentsField label="Statement ending balance (cents)" name="endingCents" signed />
-        <div className="flex flex-wrap items-end gap-2"><button className={button} value="preview">Preview difference</button>{admin && <button className={primary} value="confirm">Complete reconciliation</button>}</div>
-      </form>
-      {statementError && <p role="alert" className="text-red-700">{statementError}</p>}
-      {statement && <p role="status">Ledger {money(statement.ledgerCents)} · timing items {money(statement.timingCents)} · adjusted {money(statement.adjustedLedgerCents)} · difference {money(statement.differenceCents)} · unmatched {statement.unmatchedBankItems}</p>}
-      {data.statements.map((item) => <p key={item.endingDate} className="text-sm">Reconciled statement {item.endingDate.slice(0, 10)} · {money(item.endingCents)}</p>)}
+      <JournalHistoryTable entries={data.entries} accounts={data.accounts} readonly={readonly} admin={admin}
+        onAction={(kind, id) => void action(`journal-entries/${id}/${journalPaths[kind]}`, kind === "reverse" ? { date: reversalDate } : {})} />
     </section>
   </>;
 }

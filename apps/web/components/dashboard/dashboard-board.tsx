@@ -28,9 +28,12 @@ const tokenClass: Record<string, string> = {
 export function DashboardBoard({
   tenantKey,
   ventureOptions,
+  financeSummary,
 }: {
   tenantKey: string;
   ventureOptions: { key: string; name: string }[];
+  /** Optional account-wide posted financials, rendered below the Command board header card. */
+  financeSummary?: React.ReactNode;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -161,6 +164,8 @@ export function DashboardBoard({
       </section>
 
       <DashboardTodoList tenantKey={tenantKey} />
+
+      {financeSummary && <div className="col-span-full min-w-0">{financeSummary}</div>}
 
       <section className={cn(
         "col-span-full grid min-w-0 gap-4",

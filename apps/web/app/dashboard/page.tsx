@@ -6,11 +6,13 @@ import { Suspense } from "react";
 
 import { DashboardBoard } from "@/components/dashboard/dashboard-board";
 import { EmployeeHome } from "@/components/dashboard/employee-home";
+import { FinanceSummaryCard } from "@/components/dashboard/finance-summary-card";
 import { EditAppearanceLink } from "@/components/experiences/appearance-settings";
 import { Button } from "@/components/ui/button";
 import { getDemoSession } from "@/lib/auth/session";
 import { appOwnerViewVenture } from "@/lib/auth/ventures";
 import { getTenant, listTenants } from "@/lib/dashboard/registry";
+import { hasPricingFinanceSession } from "@/lib/demo/server";
 import { canUseEventDesk } from "@/lib/experiences/event-scope";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +40,9 @@ export default function DashboardPage({
   const tenant = getTenant(tenantKey);
   if (!tenant) redirect(definition.homeHref);
   const eventDesk = tenantKey === "pampered_soul" ? "pampered_soul" : tenantKey === "diaz_ventures" ? "jade" : undefined;
+  // Presentation only: the summary is shown to the account's own owner or manager where Financial Management is
+  // available. App owners and employees never get it; the finance API still enforces every permission.
+  const showFinanceSummary = !session.preview && hasPricingFinanceSession(session) && !appOwner && (role === "owner" || role === "manager");
 
   return (
     <div className="space-y-6">
@@ -71,6 +76,9 @@ export default function DashboardPage({
         <DashboardBoard
           tenantKey={tenantKey}
           ventureOptions={tenant.ventures.map((venture) => ({ key: venture.key, name: venture.name }))}
+          financeSummary={showFinanceSummary
+            ? <FinanceSummaryCard key={tenantKey} tenantKey={tenantKey} accountOwner={role === "owner"} />
+            : undefined}
         />
       </Suspense>
     </div>
