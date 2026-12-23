@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 Diaz Ventures LLC. All rights reserved. Confidential and proprietary. */
 
+import { randomBytes } from "node:crypto";
+
 import { z } from "zod";
 
 import { csvEscape } from "@/lib/csv";
@@ -10,10 +12,18 @@ import {
   windowsOverlap,
 } from "@/lib/experiences/appointment-times";
 import {
+  formatMenuPrice,
   getSpaService,
   isSpaServiceAllowedOnDate,
   requireSpaService,
 } from "@/lib/experiences/spa-menu";
+import {
+  quoteGift,
+  redeemGift,
+  restoreAppointmentGifts,
+  restoreGiftRedemption,
+  type GiftRedemption,
+} from "@/lib/experiences/gift-cards";
 import { assertProviderHours } from "@/lib/experiences/providers";
 import { ensurePamperedEvents } from "@/lib/tenancy";
 import { PublicError } from "@/lib/experiences/errors";
@@ -67,6 +77,8 @@ export const bookAppointmentSchema = z.object({
   staffNotes: z.string().trim().max(2000).optional().or(z.literal("")),
   /** When set, charge the full service price at booking (same helper as tickets). */
   payment: cardPaymentSchema.optional(),
+  /** Gift card or voucher code applied before any card charge. */
+  giftCode: z.string().trim().max(40).optional().or(z.literal("")),
   /** Staff-only: skip card and leave unpaid (default for staff desk). */
   payLater: z.boolean().optional(),
 });
@@ -92,8 +104,9 @@ export const updateAppointmentSchema = z.object({
 
 export const collectPaymentSchema = z.object({
   kind: z.enum(["deposit", "balance", "full"]),
-  /** card = Stripe/demo charge; manual = staff-recorded cash/terminal without card fields */
-  method: z.enum(["card", "manual"]).default("manual"),
+  /** card = Stripe/demo charge; manual = staff-recorded cash/terminal without card fields; gift = gift card or voucher */
+  method: z.enum(["card", "manual", "gift"]).default("manual"),
+  giftCode: z.string().trim().max(40).optional(),
   amountCents: z.number().int().min(1).max(1_000_000).optional(),
   card: z
     .object({
@@ -184,51 +197,98 @@ export async function bookServiceAppointment(
 
   const confirmationCode = await nextAppointmentCode();
   const priceCents = service.menuPriceCents;
-  if (priceCents > 0 && !input.payLater && !input.payment) {
-    throw new PublicError("Payment is required to book this service. Enter your card details.");
+  const giftCode = priceCents > 0 ? emptyToNull(input.giftCode) : null;
+  const assertCardCoversRest = (giftCents: number) => {
+    if (priceCents - giftCents <= 0 || input.payLater || input.payment) return;
+    throw new PublicError(
+      giftCode
+        ? `Your gift covers ${formatMenuPrice(giftCents)}. Enter a card for the remaining ${formatMenuPrice(priceCents - giftCents)}.`
+        : "Payment is required to book this service. Enter your card details.",
+    );
+  };
+  // Check the gift before spending it, so a missing card never leaves a redemption to undo.
+  const giftQuote = giftCode
+    ? await quoteGift(giftCode, { ventureId: venture.id, serviceKey: service.key, amountDueCents: priceCents })
+    : null;
+  assertCardCoversRest(giftQuote?.appliedCents ?? 0);
+
+  let redemption: GiftRedemption | null = null;
+  if (giftCode) {
+    redemption = await prisma.$transaction((tx) =>
+      redeemGift(tx, {
+        ventureId: venture.id,
+        code: giftCode,
+        serviceKey: service.key,
+        amountDueCents: priceCents,
+        note: `${service.title} on ${input.appointmentOn} at ${input.startsAtLabel}`,
+      }),
+    );
   }
-  const shouldCharge = Boolean(input.payment) && !input.payLater && priceCents > 0;
 
-  let charge: Awaited<ReturnType<typeof chargeTicketPayment>> | null = null;
-  if (shouldCharge) {
-    charge = await chargeTicketPayment({
-      amountCents: priceCents,
-      email,
-      phone: input.clientPhone.trim(),
-      fullName: input.clientName,
-      description: `Spa ${service.title} (${input.appointmentOn} ${input.startsAtLabel})`,
-      card: input.payment,
-    });
+  try {
+    const giftCents = redemption?.appliedCents ?? 0;
+    const cardDueCents = priceCents - giftCents;
+    assertCardCoversRest(giftCents);
+    const shouldCharge = Boolean(input.payment) && !input.payLater && cardDueCents > 0;
+
+    let charge: Awaited<ReturnType<typeof chargeTicketPayment>> | null = null;
+    if (shouldCharge) {
+      charge = await chargeTicketPayment({
+        amountCents: cardDueCents,
+        email,
+        phone: input.clientPhone.trim(),
+        fullName: input.clientName,
+        description: `Spa ${service.title} (${input.appointmentOn} ${input.startsAtLabel})`,
+        card: input.payment,
+      });
+    }
+
+    const amountPaidCents = giftCents + (charge?.amountCents ?? 0);
+    const appointment = await withFreshConfirmationCode(confirmationCode, (confirmationCode) => prisma.$transaction(async (tx) => {
+      const created = await tx.serviceAppointment.create({
+        data: {
+          ventureId: venture.id,
+          guestId: guest.id,
+          clientName: input.clientName,
+          clientEmail: email,
+          clientPhone: input.clientPhone.trim(),
+          serviceKey: service.key,
+          serviceTitle: service.title,
+          durationMinutes: service.durationMinutes,
+          priceCents,
+          paymentStatus: amountPaidCents <= 0 ? "unpaid" : amountPaidCents >= priceCents ? "paid" : "deposit",
+          amountPaidCents,
+          giftAppliedCents: giftCents,
+          paymentRef: charge?.paymentRef ?? (redemption ? `gift_${redemption.entryId}` : null),
+          paymentBrand: charge?.brand ?? (redemption ? "gift" : null),
+          paymentLast4: charge ? charge.last4 || null : redemption?.codeLast4 ?? null,
+          appointmentOn: input.appointmentOn,
+          startsAtLabel: input.startsAtLabel,
+          status: amountPaidCents > 0 ? "confirmed" : "booked",
+          therapistLabel: emptyToNull(input.therapistLabel),
+          notes: emptyToNull(input.notes),
+          preferences: emptyToNull(input.preferences) ?? guest.preferences,
+          staffNotes: emptyToNull(input.staffNotes),
+          confirmationCode,
+        },
+      });
+      if (redemption) {
+        await tx.giftCardEntry.update({ where: { id: redemption.entryId }, data: { appointmentId: created.id } });
+      }
+      return created;
+    }));
+
+    return toRecord(appointment);
+  } catch (error) {
+    if (redemption) {
+      const { entryId } = redemption;
+      // The booking failed, so the guest keeps their gift. Staff can return it from the ledger if this also fails.
+      await prisma
+        .$transaction((tx) => restoreGiftRedemption(tx, entryId, "Booking did not complete"))
+        .catch(() => undefined);
+    }
+    throw error;
   }
-
-  const appointment = await prisma.serviceAppointment.create({
-    data: {
-      ventureId: venture.id,
-      guestId: guest.id,
-      clientName: input.clientName,
-      clientEmail: email,
-      clientPhone: input.clientPhone.trim(),
-      serviceKey: service.key,
-      serviceTitle: service.title,
-      durationMinutes: service.durationMinutes,
-      priceCents,
-      paymentStatus: charge ? "paid" : "unpaid",
-      amountPaidCents: charge?.amountCents ?? 0,
-      paymentRef: charge?.paymentRef ?? null,
-      paymentBrand: charge?.brand ?? null,
-      paymentLast4: charge?.last4 || null,
-      appointmentOn: input.appointmentOn,
-      startsAtLabel: input.startsAtLabel,
-      status: charge ? "confirmed" : "booked",
-      therapistLabel: emptyToNull(input.therapistLabel),
-      notes: emptyToNull(input.notes),
-      preferences: emptyToNull(input.preferences) ?? guest.preferences,
-      staffNotes: emptyToNull(input.staffNotes),
-      confirmationCode,
-    },
-  });
-
-  return toRecord(appointment);
 }
 
 export async function listAppointments(
@@ -423,6 +483,7 @@ export async function cancelServiceAppointment(id: string) {
 export async function collectAppointmentPayment(
   id: string,
   raw: z.input<typeof collectPaymentSchema>,
+  actor?: string | null,
 ) {
   const input = collectPaymentSchema.parse(raw);
   const venture = await ensurePamperedEvents();
@@ -435,6 +496,10 @@ export async function collectAppointmentPayment(
   }
   if (existing.paymentStatus === "refunded") {
     throw new PublicError("Refunded appointments cannot take another charge here. Record the payment manually if needed.");
+  }
+
+  if (input.method === "gift") {
+    return collectWithGift(id, venture.id, input.giftCode, input.amountCents, actor);
   }
 
   const balance = Math.max(0, existing.priceCents - existing.amountPaidCents);
@@ -498,7 +563,49 @@ export async function collectAppointmentPayment(
   return toRecord(updated);
 }
 
-export async function markAppointmentRefunded(id: string) {
+/** Applies a gift card or voucher to what is still owed. The appointment and gift change together or not at all. */
+async function collectWithGift(
+  id: string,
+  ventureId: string,
+  giftCode: string | undefined,
+  amountCents: number | undefined,
+  actor?: string | null,
+) {
+  if (!giftCode?.trim()) throw new PublicError("Enter the gift card or voucher code.");
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ServiceAppointment" WHERE "id" = ${id} FOR UPDATE`;
+    const current = await tx.serviceAppointment.findFirst({ where: { id, ventureId } });
+    if (!current) throw new PublicError("That appointment was not found.");
+    const balance = Math.max(0, current.priceCents - current.amountPaidCents);
+    if (balance <= 0) throw new PublicError("There is nothing left to pay on this appointment.");
+    const redemption = await redeemGift(tx, {
+      ventureId,
+      code: giftCode,
+      serviceKey: current.serviceKey,
+      amountDueCents: Math.min(amountCents ?? balance, balance),
+      appointmentId: current.id,
+      note: `${current.serviceTitle} on ${current.appointmentOn} (${current.confirmationCode ?? current.id})`,
+      actor,
+    });
+    const amountPaidCents = current.amountPaidCents + redemption.appliedCents;
+    return tx.serviceAppointment.update({
+      where: { id },
+      data: {
+        amountPaidCents,
+        giftAppliedCents: current.giftAppliedCents + redemption.appliedCents,
+        paymentStatus: amountPaidCents >= current.priceCents ? "paid" : "deposit",
+        // Keep an earlier card reference: a refund needs it to return the card portion.
+        ...(current.paymentRef
+          ? {}
+          : { paymentRef: `gift_${redemption.entryId}`, paymentBrand: "gift", paymentLast4: redemption.codeLast4 }),
+        status: current.status === "booked" ? "confirmed" : current.status,
+      },
+    });
+  });
+  return toRecord(updated);
+}
+
+export async function markAppointmentRefunded(id: string, actor?: string | null) {
   const venture = await ensurePamperedEvents();
   const existing = await prisma.serviceAppointment.findFirst({
     where: { id, ventureId: venture.id },
@@ -508,12 +615,17 @@ export async function markAppointmentRefunded(id: string) {
     throw new PublicError("Nothing was collected on this appointment to refund.");
   }
   await refundPayment(existing.paymentRef);
-  const updated = await prisma.serviceAppointment.update({
-    where: { id },
-    data: {
-      paymentStatus: "refunded",
-      amountPaidCents: 0,
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    // Gift money goes back to the gift, never to a card.
+    await restoreAppointmentGifts(tx, id, "Appointment refunded", actor);
+    return tx.serviceAppointment.update({
+      where: { id },
+      data: {
+        paymentStatus: "refunded",
+        amountPaidCents: 0,
+        giftAppliedCents: 0,
+      },
+    });
   });
   return toRecord(updated);
 }
@@ -645,6 +757,7 @@ export async function spaAppointmentReport(range?: { from?: string; to?: string 
   const byPaymentStatus: Record<string, number> = {};
   let bookedRevenueCents = 0;
   let collectedCents = 0;
+  let giftRedeemedCents = 0;
   let outstandingCents = 0;
   let completedCount = 0;
   let noShowCount = 0;
@@ -656,6 +769,7 @@ export async function spaAppointmentReport(range?: { from?: string; to?: string 
     if (row.status !== "cancelled") {
       bookedRevenueCents += row.priceCents;
       collectedCents += row.paymentStatus === "refunded" ? 0 : row.amountPaidCents;
+      giftRedeemedCents += row.paymentStatus === "refunded" ? 0 : row.giftAppliedCents;
       outstandingCents += row.balanceDueCents;
     }
     if (row.status === "completed") completedCount += 1;
@@ -671,6 +785,7 @@ export async function spaAppointmentReport(range?: { from?: string; to?: string 
     byPaymentStatus,
     bookedRevenueCents,
     collectedCents,
+    giftRedeemedCents,
     outstandingCents,
     completedCount,
     noShowCount,
@@ -689,6 +804,7 @@ export function appointmentsToCsv(rows: ServiceAppointmentRecord[]) {
     "duration_minutes",
     "price_cents",
     "amount_paid_cents",
+    "gift_applied_cents",
     "deposit_cents",
     "client_name",
     "client_email",
@@ -711,6 +827,7 @@ export function appointmentsToCsv(rows: ServiceAppointmentRecord[]) {
         row.durationMinutes,
         row.priceCents,
         row.amountPaidCents,
+        row.giftAppliedCents,
         row.depositCents,
         row.clientName,
         row.clientEmail,
@@ -916,6 +1033,7 @@ function toRecord(row: {
   paymentStatus?: string | null;
   depositCents?: number | null;
   amountPaidCents?: number | null;
+  giftAppliedCents?: number | null;
   paymentRef?: string | null;
   paymentBrand?: string | null;
   paymentLast4?: string | null;
@@ -950,6 +1068,7 @@ function toRecord(row: {
     paymentStatus,
     depositCents: row.depositCents ?? 0,
     amountPaidCents,
+    giftAppliedCents: row.giftAppliedCents ?? 0,
     paymentRef: row.paymentRef ?? null,
     paymentBrand: row.paymentBrand ?? null,
     paymentLast4: row.paymentLast4 ?? null,
@@ -976,6 +1095,25 @@ async function nextAppointmentCode() {
     if (!taken) return code;
   }
   return `SA-${year}-${Date.now().toString(36).toUpperCase()}`;
+}
+
+/**
+ * Two guests booking at the same moment can be handed the same confirmation code.
+ * By then a card or gift may already be spent, so take a new code and save again rather than fail.
+ */
+async function withFreshConfirmationCode<T>(firstCode: string, save: (code: string) => Promise<T>): Promise<T> {
+  let code = firstCode;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await save(code);
+    } catch (error) {
+      const failure = error as { code?: string; meta?: { target?: unknown } } | null;
+      const duplicateCode = failure?.code === "P2002" && Array.isArray(failure.meta?.target) &&
+        failure.meta.target.includes("confirmationCode");
+      if (!duplicateCode || attempt >= 4) throw error;
+      code = `SA-${new Date().getUTCFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`;
+    }
+  }
 }
 
 function emptyToNull(value: string | undefined) {
